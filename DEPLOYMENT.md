@@ -150,6 +150,8 @@ docker run -d \
 
 ### Step 5: Setup Reverse Proxy (nginx)
 
+The Node bridge trusts forwarded client IP headers only from loopback. If nginx reaches the app from a different host or a container gateway, audit logs and admin IP limits use the proxy's address. MCP per-token limits are unaffected. Node HTTP MCP sessions expire after 30 minutes without an authenticated session request; clients can initialize a new session.
+
 Create `/etc/nginx/sites-available/mcp-nexus`:
 
 ```nginx
