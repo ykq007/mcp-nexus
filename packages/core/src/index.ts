@@ -16,3 +16,4 @@ export * from './tavily/types.js';
 export * from './tavily/errors.js';
 export * from './tavily/keySelection.js';
 export { createTavilyHttpClient } from './tavily/httpClient.js';
+export { cleanTavilySearchParams } from './tavily/searchParams.js';

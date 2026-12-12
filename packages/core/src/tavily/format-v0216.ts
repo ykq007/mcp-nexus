@@ -8,8 +8,8 @@ import type {
 export function formatResultsV0216(response: TavilySearchResponse): string {
   const output: string[] = [];
 
-  if ((response as any).answer) {
-    output.push(`Answer: ${(response as any).answer}`);
+  if (response.answer) {
+    output.push(`Answer: ${response.answer}`);
   }
 
   output.push('Detailed Results:');
@@ -21,10 +21,10 @@ export function formatResultsV0216(response: TavilySearchResponse): string {
     if (result.favicon) output.push(`Favicon: ${result.favicon}`);
   }
 
-  const images = (response as any).images;
+  const images = response.images;
   if (Array.isArray(images) && images.length > 0) {
     output.push('\nImages:');
-    images.forEach((image: any, index: number) => {
+    images.forEach((image, index) => {
       if (typeof image === 'string') {
         output.push(`\n[${index + 1}] URL: ${image}`);
         return;

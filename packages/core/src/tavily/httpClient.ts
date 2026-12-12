@@ -1,8 +1,13 @@
-import { isRecord, requestJson } from '../providerHttp.js';
+import { isCredentialField, isRecord, requestJson } from '../providerHttp.js';
 import { TavilyHttpError } from './errors.js';
 import type { TavilyCrawlResponse, TavilyMapResponse, TavilySearchResponse } from './types.js';
 
 type Payload = Record<string, unknown>;
+
+function encodedBody(payload: Payload): string {
+  const entries = Object.entries(payload).filter(([key]) => !isCredentialField(key));
+  return JSON.stringify(Object.fromEntries(entries));
+}
 
 function httpError(status: number) {
   // The key pools use these two signals for invalidation and cooldown.
@@ -55,7 +60,7 @@ export function createTavilyHttpClient(apiKey: string, opts: { fetchImpl?: typeo
       Authorization: `Bearer ${apiKey}`,
       ...(payload ? { 'content-type': 'application/json' } : {})
     },
-    body: payload ? JSON.stringify(payload) : undefined
+    body: payload ? encodedBody(payload) : undefined
   }, transport);
 
   return {

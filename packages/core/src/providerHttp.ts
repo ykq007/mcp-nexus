@@ -2,6 +2,12 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// Provider authentication always comes from the selected key, never from
+// caller-supplied arguments or the default_parameters header.
+export function isCredentialField(key: string): boolean {
+  return /^(?:api[_-]?key|authorization|x-subscription-token)$/i.test(key);
+}
+
 type ProviderRequest = {
   fetchImpl: typeof fetch;
   timeoutMs: number;
