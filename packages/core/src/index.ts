@@ -15,3 +15,4 @@ export * from './tavily/default-parameters.js';
 export * from './tavily/types.js';
 export * from './tavily/errors.js';
 export * from './tavily/keySelection.js';
+export { createTavilyHttpClient } from './tavily/httpClient.js';
