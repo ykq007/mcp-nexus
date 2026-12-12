@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
+import { positiveInt } from '../utils/validation.js';
 import type { Env } from '../env.js';
 
 interface RateLimitState {
@@ -10,7 +11,7 @@ interface RateLimitState {
 /**
  * RateLimiter Durable Object
  *
- * Implements distributed rate limiting using sliding window algorithm.
+ * Implements distributed rate limiting using fixed window algorithm.
  * Each client gets their own Durable Object instance for rate tracking.
  */
 export class RateLimiter extends DurableObject<Env> {
@@ -20,15 +21,15 @@ export class RateLimiter extends DurableObject<Env> {
     super(ctx, env);
 
     // Restore persisted state on startup so rate limits survive Durable Object evictions.
-    // (If restore fails or state is missing/corrupt, we fall back to an empty window.)
+    // (Missing or corrupt values start an empty window. Storage errors propagate.)
     this.ctx.blockConcurrencyWhile(async () => {
       const stored = await this.ctx.storage.get<RateLimitState>('state');
       if (
         stored &&
         typeof stored.count === 'number' &&
-        Number.isFinite(stored.count) &&
+        Number.isSafeInteger(stored.count) && stored.count >= 0 &&
         typeof stored.windowStart === 'number' &&
-        Number.isFinite(stored.windowStart)
+        Number.isSafeInteger(stored.windowStart) && stored.windowStart >= 0
       ) {
         this.state = stored;
       }
@@ -70,8 +71,8 @@ export class RateLimiter extends DurableObject<Env> {
    */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const limit = parseInt(url.searchParams.get('limit') || '60', 10);
-    const windowMs = parseInt(url.searchParams.get('window') || '60000', 10);
+    const limit = positiveInt(url.searchParams.get('limit') ?? undefined, 60);
+    const windowMs = positiveInt(url.searchParams.get('window') ?? undefined, 60_000);
 
     const result = await this.checkLimit(limit, windowMs);
 

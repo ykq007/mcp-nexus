@@ -1,5 +1,7 @@
 import type { Next } from 'hono';
 
+import { readToolScope } from './tokenPolicy.js';
+import { isPositiveInt } from '../utils/validation.js';
 import { D1Client } from '../db/d1.js';
 import type { WorkerContext } from '../context.js';
 
@@ -83,22 +85,6 @@ export async function clientAuth(c: WorkerContext, next: Next): Promise<Response
       }, 401);
     }
 
-    // Check if token is revoked
-    if (clientToken.revokedAt) {
-      return c.json({
-        jsonrpc: '2.0',
-        error: { code: -32600, message: 'Token has been revoked' },
-      }, 401);
-    }
-
-    // Check if token is expired
-    if (clientToken.expiresAt && new Date(clientToken.expiresAt) < new Date()) {
-      return c.json({
-        jsonrpc: '2.0',
-        error: { code: -32600, message: 'Token has expired' },
-      }, 401);
-    }
-
     // Verify token hash
     const tokenHash = await hashToken(token);
     const storedHash = new Uint8Array(clientToken.tokenHash);
@@ -110,20 +96,40 @@ export async function clientAuth(c: WorkerContext, next: Next): Promise<Response
       }, 401);
     }
 
+    // Check if token is revoked
+    if (clientToken.revokedAt) {
+      return c.json({
+        jsonrpc: '2.0',
+        error: { code: -32600, message: 'Token has been revoked' },
+      }, 401);
+    }
+
+    // Check if token is expired
+    if (clientToken.expiresAt != null && !(Date.parse(clientToken.expiresAt) > Date.now())) {
+      return c.json({
+        jsonrpc: '2.0',
+        error: { code: -32600, message: 'Token has expired' },
+      }, 401);
+    }
+
+    if (clientToken.rateLimit != null && !isPositiveInt(clientToken.rateLimit)) {
+      throw new Error('Invalid stored token rate limit');
+    }
+
     // Store client info in context for later use
     c.set('clientTokenId', clientToken.id);
     c.set('clientTokenPrefix', clientToken.tokenPrefix);
-    c.set('clientTokenAllowedTools', clientToken.allowedTools);
+    c.set('clientTokenAllowedTools', readToolScope(clientToken.allowedTools));
     c.set('clientTokenRateLimit', clientToken.rateLimit);
-
-    await next();
-  } catch (error) {
-    console.error('Client auth error:', error);
+  } catch {
+    console.error('Client authentication failed');
     return c.json({
       jsonrpc: '2.0',
       error: { code: -32603, message: 'Authentication error' },
     }, 500);
   }
+
+  await next();
 }
 
 /**

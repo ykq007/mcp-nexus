@@ -1,67 +1,38 @@
-import { D1Client } from '../db/d1.js';
 import { decrypt } from '../crypto/crypto.js';
+import type { D1Client } from '../db/d1.js';
+import type { Settings } from './settings.js';
+import { ProviderError } from './upstream.js';
 
-/**
- * Simple key pool for Cloudflare Workers
- * Selects an active key using round-robin strategy
- */
-export async function selectTavilyKey(
-  db: D1Client,
-  encryptionSecret: string
-): Promise<{ keyId: string; apiKey: string } | null> {
-  const key = await db.getActiveTavilyKey();
+export type Pool = { db: D1Client; secret: string; settings: Settings; signal?: AbortSignal };
 
+// All modes (including fallback and combined) apply the same provider-specific
+// key policy. A missing key is different from an empty result set.
+export async function withKey<T>(
+  pool: Pool,
+  provider: 'tavily' | 'brave',
+  run: (key: string) => Promise<T>,
+  cooldownMs = 60_000,
+): Promise<T | null> {
+  const { db, settings, secret, signal } = pool;
+  if (signal?.aborted) throw new ProviderError(499, 'Request cancelled');
+  const key = provider === 'tavily'
+    ? await db.takeTavilyKey(settings.tavilyKeySelectionStrategy)
+    : await db.takeBraveKey();
   if (!key) return null;
-
-  // Update lastUsedAt
-  await db.updateTavilyKey(key.id, { lastUsedAt: new Date().toISOString() });
-
-  // Decrypt the key
-  const keyEncrypted = new Uint8Array(key.keyEncrypted);
-  const apiKey = await decrypt(keyEncrypted, encryptionSecret);
-
-  return { keyId: key.id, apiKey };
-}
-
-export async function selectBraveKey(
-  db: D1Client,
-  encryptionSecret: string
-): Promise<{ keyId: string; apiKey: string } | null> {
-  const key = await db.getActiveBraveKey();
-
-  if (!key) return null;
-
-  // Update lastUsedAt
-  await db.updateBraveKey(key.id, { lastUsedAt: new Date().toISOString() });
-
-  // Decrypt the key
-  const keyEncrypted = new Uint8Array(key.keyEncrypted);
-  const apiKey = await decrypt(keyEncrypted, encryptionSecret);
-
-  return { keyId: key.id, apiKey };
-}
-
-export async function markTavilyKeyCooldown(
-  db: D1Client,
-  keyId: string,
-  cooldownMs: number = 5 * 60 * 1000
-): Promise<void> {
-  await db.updateTavilyKey(keyId, {
-    status: 'cooldown',
-    cooldownUntil: new Date(Date.now() + cooldownMs).toISOString()
-  });
-}
-
-export async function markTavilyKeyInvalid(
-  db: D1Client,
-  keyId: string
-): Promise<void> {
-  await db.updateTavilyKey(keyId, { status: 'invalid' });
-}
-
-export async function markBraveKeyInvalid(
-  db: D1Client,
-  keyId: string
-): Promise<void> {
-  await db.updateBraveKey(keyId, { status: 'invalid' });
+  const apiKey = await decrypt(new Uint8Array(key.keyEncrypted), secret);
+  try {
+    return await run(apiKey);
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      if (error.status === 401 || error.status === 403) {
+        if (provider === 'tavily') await db.updateTavilyKey(key.id, { status: 'invalid' }, true);
+        else await db.updateBraveKey(key.id, { status: 'invalid' }, true);
+      } else if (provider === 'tavily' && error.status === 429) {
+        await db.updateTavilyKey(key.id, {
+          status: 'cooldown', cooldownUntil: new Date(Date.now() + cooldownMs).toISOString(),
+        }, true);
+      }
+    }
+    throw error;
+  }
 }

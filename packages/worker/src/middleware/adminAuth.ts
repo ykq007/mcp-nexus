@@ -12,7 +12,7 @@ export async function adminAuth(c: Context<{ Bindings: Env }>, next: Next): Prom
     return c.json({ error: 'Authorization header required' }, 401);
   }
 
-  const token = authHeader.replace('Bearer ', '');
+  const token = authHeader.replace(/^Bearer\s+/i, '');
   const expectedToken = c.env.ADMIN_API_TOKEN;
 
   if (!expectedToken) {
@@ -25,6 +25,7 @@ export async function adminAuth(c: Context<{ Bindings: Env }>, next: Next): Prom
     return c.json({ error: 'Invalid admin token' }, 401);
   }
 
+  c.header('Cache-Control', 'no-store');
   await next();
 }
 

@@ -8,9 +8,15 @@
 const REDACTED = 'REDACTED';
 
 export function redactSensitiveQueryParams(input: string): string {
-  // Redact common token-carrying params.
-  return input
-    .replace(/([?&]tavilyApiKey=)[^&\s]*/g, `$1${REDACTED}`)
-    .replace(/([?&]token=)[^&\s]*/g, `$1${REDACTED}`);
+  return input.replace(/([?&])([^&=\s]+)=([^&\s]*)/g, (pair, delimiter, name) => {
+    let key: string;
+    try {
+      key = decodeURIComponent(name).toLowerCase();
+    } catch {
+      // Do not log unparseable parameters.
+      return `${delimiter}${name}=${REDACTED}`;
+    }
+    return key === 'token' || key === 'tavilyapikey' ? `${delimiter}${name}=${REDACTED}` : pair;
+  });
 }
 

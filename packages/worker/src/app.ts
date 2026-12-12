@@ -3,13 +3,14 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 
 import type { Env } from './env.js';
+import type { WorkerVariables } from './context.js';
 import { adminRouter } from './routes/admin/index.js';
 import { handleMcpRequest } from './mcp/mcpHandler.js';
 import { clientAuth } from './middleware/clientAuth.js';
 import { redactSensitiveQueryParams } from './utils/redact.js';
 
 // Create the main Hono app
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: WorkerVariables }>();
 
 // Global middleware
 app.use('*', logger((line) => console.log(redactSensitiveQueryParams(line))));
@@ -52,7 +53,7 @@ app.use('/admin/api/*', (c, next) => {
 
       return null;
     },
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
     credentials: false,
   })(c, next);
@@ -84,28 +85,10 @@ app.get('/mcp', (c) => {
 
 // MCP SSE endpoint - forwards to Durable Object for session management with authentication
 app.get('/mcp/sse', clientAuth, async (c) => {
-  const clientTokenId = c.get('clientTokenId');
-  const clientTokenPrefix = c.get('clientTokenPrefix');
-  const sessionId = clientTokenId
-    ? `client:${clientTokenId}`
-    : clientTokenPrefix
-      ? `prefix:${clientTokenPrefix}`
-      : 'anonymous';
-
-  const id = c.env.MCP_SESSION.idFromName(sessionId);
+  const id = c.env.MCP_SESSION.idFromName(`client:${c.get('clientTokenId')}`);
   const stub = c.env.MCP_SESSION.get(id);
-
-  const url = new URL(c.req.url);
-  url.pathname = '/sse';
-  url.search = '';
-
-  const headers = new Headers(c.req.raw.headers);
-  headers.delete('Authorization');
-
-  return stub.fetch(new Request(url.toString(), {
-    method: 'GET',
-    headers,
-  }));
+  // Never forward the client token, cookies, query string or other headers.
+  return stub.fetch(new Request(new URL('/sse', c.req.url).toString()));
 });
 
 // Landing page - serve static files from public directory
@@ -154,6 +137,12 @@ app.get('/admin/*', async (c) => {
     });
   }
   return c.redirect('/admin');
+});
+
+app.onError((_error, c) => {
+  // Do not put arbitrary DB, crypto or network exception text in API responses.
+  console.error('Worker request failed');
+  return c.json({ error: 'Internal Server Error' }, 500);
 });
 
 // Export the app for the worker entry point

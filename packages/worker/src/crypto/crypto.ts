@@ -6,7 +6,7 @@
 /**
  * Encrypt data using AES-256-GCM
  */
-export async function encrypt(plaintext: string, keyBase64: string): Promise<Uint8Array> {
+export async function encrypt(plaintext: string, keyBase64: string): Promise<Uint8Array<ArrayBuffer>> {
   const key = await importKey(keyBase64);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encoder = new TextEncoder();
