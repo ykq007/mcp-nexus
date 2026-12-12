@@ -86,3 +86,29 @@ describe('stdio-http-bridge args', () => {
     }
   });
 });
+
+describe('bridge request validation', () => {
+  it.each(['ftp://invalid.test', 'https://user:pass@invalid.test', 'not a url', 'https://invalid.test/#fragment'])(
+    'rejects invalid endpoints before connecting (%s)', endpoint => {
+      const result = parseBridgeCliArgs(['--token', 'test', '--mcp-url', endpoint]);
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(endpoint);
+    }
+  );
+
+  it('preserves the query when appending the MCP path', () => {
+    expect(normalizeMcpUrlFromBaseUrl('https://bridge.test/base/?param=/')).toBe('https://bridge.test/base/mcp?param=/');
+  });
+
+  it.each(['{', 'null', '[]'])('rejects a non-object defaults header (%s)', input => {
+    expect(parseBridgeCliArgs(['--token', 'test', '--mcp-url', 'https://bridge.test', '--default-parameters', input]).ok).toBe(false);
+  });
+
+  it('serializes formatted Unicode defaults as a single valid header', () => {
+    const input = JSON.stringify({ country: '日本', emoji: '🌐' }, null, 2);
+    const parsed = parseBridgeCliArgs(['--token', 'test', '--mcp-url', 'https://bridge.test', '--default-parameters', input]);
+    if (!parsed.ok) throw Error(parsed.error);
+    const h = new Headers({ default_parameters: parsed.value.defaultParametersJson! });
+    expect(JSON.parse(h.get('default_parameters')!)).toEqual(JSON.parse(input));
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseClientToken } from '../src/auth/clientToken.js';
+import { parseClientToken } from '@mcp-nexus/db';
 
 describe('clientToken', () => {
   it('parses mcp_<prefix>.<secret>', () => {

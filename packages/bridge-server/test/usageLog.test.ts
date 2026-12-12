@@ -138,7 +138,7 @@ describe('usageLog', () => {
 
     await withEnv({ TAVILY_USAGE_LOG_MODE: 'hash', TAVILY_USAGE_SAMPLE_RATE: '1' }, async () => {
       await requestContext.run(
-        { clientTokenId: 'ct_1', clientTokenPrefix: 'mcp_abcd', rawClientToken: 'mcp_abcd.secret' },
+        { clientTokenId: 'ct_1', clientTokenPrefix: 'mcp_abcd', allowedTools: null },
         async () => {
           await logTavilyToolUsage(prisma, {
             toolName: 'tavily_search',

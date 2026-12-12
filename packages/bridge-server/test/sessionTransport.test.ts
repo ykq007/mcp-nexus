@@ -1,11 +1,11 @@
 import { PassThrough, Writable } from 'node:stream';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-import { createSessionTransport, type SessionTransportStore } from '../src/mcp/sessionTransport.js';
+import { SessionRegistry } from '../src/mcp/sessionTransport.js';
 
 class MockServerResponse extends Writable {
   statusCode: number | undefined;
@@ -70,13 +70,42 @@ function parseSseDataMessages(bodyText: string): any[] {
   return parsed;
 }
 
-describe('createSessionTransport', () => {
+describe('SessionRegistry', () => {
+  it('refreshes an idle session only for its owner and closes it after inactivity', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sessions = new SessionRegistry(1000);
+    const transport = sessions.create('owner');
+    const server = new Server({ name: 'test', version: '1' }, { capabilities: {} });
+    try {
+      await server.connect(transport);
+      const body = {
+        jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } }
+      };
+      const req = createIncomingRequest({
+        method: 'POST', url: '/mcp',
+        headers: { host: 'bridge.test', accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        bodyText: JSON.stringify(body)
+      });
+      await transport.handleRequest(req as any, new MockServerResponse() as any, body);
+      const id = transport.sessionId!;
+      await vi.advanceTimersByTimeAsync(800);
+      expect(sessions.get(id, 'owner')).toBe(transport);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(server.transport).toBe(transport);
+      expect(sessions.get(id, 'other')).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(201);
+      expect(sessions.get(id, 'owner')).toBeUndefined();
+      expect(server.transport).toBeUndefined();
+    } finally {
+      await sessions.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('registers the transport under the generated sessionId during initialize', async () => {
-    const transports: SessionTransportStore = {};
-    const transport = createSessionTransport({
-      transports,
-      sessionIdGenerator: () => 'test-session'
-    });
+    const sessions = new SessionRegistry();
+    const transport = sessions.create('token-a');
 
     // Session ID is generated when initialize is processed (handleRequest), not at construction time.
     expect(transport.sessionId).toBeUndefined();
@@ -129,8 +158,9 @@ describe('createSessionTransport', () => {
     const initRes = new MockServerResponse();
     await transport.handleRequest(initReq as any, initRes as any, initBody);
 
-    expect(transports['test-session']).toBeDefined();
-    expect(transport.sessionId).toBe('test-session');
+    const id = transport.sessionId!;
+    expect(sessions.get(id, 'token-a')).toBe(transport);
+    expect(sessions.get(id, 'token-b')).toBeUndefined();
 
     const listBody = { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} };
     const listReq = createIncomingRequest({
@@ -140,7 +170,7 @@ describe('createSessionTransport', () => {
         host: 'bridge.test',
         accept: 'application/json, text/event-stream',
         'content-type': 'application/json',
-        'mcp-session-id': 'test-session'
+        'mcp-session-id': id
       },
       bodyText: JSON.stringify(listBody)
     });
@@ -150,5 +180,8 @@ describe('createSessionTransport', () => {
     const messages = parseSseDataMessages(listRes.bodyText);
     const listResponse = messages.find((m) => m?.jsonrpc === '2.0' && m?.id === 2);
     expect(listResponse?.result?.tools?.map((t: any) => t.name)).toContain('tavily_search');
+    await sessions.close();
+    expect(sessions.get(id, 'token-a')).toBeUndefined();
+    expect(server.transport).toBeUndefined();
   });
 });

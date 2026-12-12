@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
-import type { SearchSourceMode } from '@mcp-nexus/core';
+import { parseSearchSourceMode, type SearchSourceMode } from '@mcp-nexus/core';
 
-type StdioCliArgs = {
+export type StdioCliArgs = {
   token: string;
   searchSourceMode: SearchSourceMode;
 };
@@ -45,14 +45,12 @@ export async function parseStdioCliArgs(argv: string[]): Promise<ParseStdioCliAr
   const searchSourceModeFromEnv = process.env.SEARCH_SOURCE_MODE?.trim() ?? '';
   const searchSourceModeRaw = searchSourceModeFromFlag || searchSourceModeFromEnv || 'brave_prefer_tavily_fallback';
 
-  // Import parseSearchSourceMode dynamically to avoid circular dependency
-  const { parseSearchSourceMode } = await import('@mcp-nexus/core');
   const searchSourceMode = parseSearchSourceMode(searchSourceModeRaw, 'brave_prefer_tavily_fallback');
 
   return { ok: true, value: { token, searchSourceMode } };
 }
 
-export function usage(): string {
+function usage(): string {
   return [
     'mcp-nexus local stdio server',
     '',

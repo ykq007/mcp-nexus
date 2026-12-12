@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasTavilyToolsCallRequest } from '../src/app.js';
+import { hasTavilyToolsCallRequest } from '../src/mcp/routes.js';
 
 describe('hasTavilyToolsCallRequest', () => {
   it('returns true for single tavily tools/call request', () => {
@@ -14,6 +14,13 @@ describe('hasTavilyToolsCallRequest', () => {
     };
 
     expect(hasTavilyToolsCallRequest(body)).toBe(true);
+  });
+
+  it('does not preflight credits for a disallowed tool', () => {
+    const body = { method: 'tools/call', params: { name: 'tavily_search' } };
+    expect(hasTavilyToolsCallRequest(body, [])).toBe(false);
+    expect(hasTavilyToolsCallRequest([body], ['brave_web_search'])).toBe(false);
+    expect(hasTavilyToolsCallRequest(body, ['tavily_search'])).toBe(true);
   });
 
   it('returns false for single brave tools/call request', () => {

@@ -40,6 +40,8 @@ export function parseBridgeCliArgs(argv: string[]): ParseBridgeCliArgsResult {
     };
   }
 
+  if (/\s/.test(token)) return { ok: false, exitCode: 1, error: 'Invalid client token.' };
+
   const mcpUrlFlagValue = parsed.values['mcp-url'];
   const baseUrlFlagValue = parsed.values['base-url'];
   const mcpUrlFlag = typeof mcpUrlFlagValue === 'string' ? mcpUrlFlagValue.trim() : '';
@@ -62,26 +64,46 @@ export function parseBridgeCliArgs(argv: string[]): ParseBridgeCliArgsResult {
     };
   }
 
+  try {
+    const url = new URL(mcpUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
+      throw new Error();
+    }
+  } catch {
+    return { ok: false, exitCode: 1, error: 'Expected an HTTP(S) endpoint without embedded credentials or a fragment.' };
+  }
+
   const defaultParametersValue = parsed.values['default-parameters'];
   const defaultParametersFromFlag = typeof defaultParametersValue === 'string' ? defaultParametersValue.trim() : '';
   const defaultParametersFromEnv = process.env.DEFAULT_PARAMETERS?.trim() ?? '';
-  const defaultParametersJson = defaultParametersFromFlag || defaultParametersFromEnv || undefined;
+  let defaultParametersJson = defaultParametersFromFlag || defaultParametersFromEnv || undefined;
+  if (defaultParametersJson) {
+    try {
+      const parsed: unknown = JSON.parse(defaultParametersJson);
+      if (typeof parsed !== 'object' || !parsed || Array.isArray(parsed)) throw new Error();
+      // Fetch header values must be single-line byte strings, including for non-Latin defaults.
+      defaultParametersJson = JSON.stringify(parsed).replace(/[^\x20-\x7E]/g,
+        c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    } catch {
+      return { ok: false, exitCode: 1, error: 'Default parameters must be a JSON object.' };
+    }
+  }
 
   return { ok: true, value: { mcpUrl, token, defaultParametersJson } };
 }
 
 export function normalizeMcpUrlFromBaseUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (trimmed.endsWith('/mcp')) return trimmed;
-  return `${trimmed}/mcp`;
+  const normalized = normalizeMcpUrl(baseUrl);
+  if (!normalized) return '';
+  const path = normalized.split(/[?#]/, 1)[0];
+  return path.endsWith('/mcp') ? normalized : path + '/mcp' + normalized.slice(path.length);
 }
 
 export function normalizeMcpUrl(mcpUrl: string): string {
-  return mcpUrl.trim().replace(/\/+$/, '');
+  return mcpUrl.trim().replace(/^[^?#]*/, path => path.replace(/\/+$/, ''));
 }
 
-export function usage(): string {
+function usage(): string {
   return [
     'mcp-nexus stdio→http bridge',
     '',

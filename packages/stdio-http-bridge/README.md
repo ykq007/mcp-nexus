@@ -34,3 +34,13 @@ npx -y @nexus-mcp/stdio-http-bridge
 
 - This tool does **not** require `DATABASE_URL` or `KEY_ENCRYPTION_SECRET` because it does not rotate upstream Tavily keys; it only proxies MCP traffic to your deployed `bridge-server`.
 - All logs are written to stderr so stdout remains the MCP wire protocol.
+
+## Connection behavior
+
+Use an HTTP or HTTPS endpoint without embedded credentials or a fragment. For
+remote servers, use HTTPS. Defaults must be a JSON object.
+
+The bridge shares one connection across requests. If the endpoint explicitly
+rejects a stale session it reconnects once, without retrying ambiguous network
+failures or tool errors. Closing stdin, SIGINT, or SIGTERM closes the local
+transport and attempts a bounded, best-effort session DELETE.

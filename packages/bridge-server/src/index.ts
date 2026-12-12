@@ -11,3 +11,17 @@ server.listen(PORT, HOST, () => {
   // eslint-disable-next-line no-console
   console.log(`bridge-server listening on http://${HOST}:${PORT}`);
 });
+
+function shutdown() {
+  process.off('SIGINT', shutdown);
+  process.off('SIGTERM', shutdown);
+  server.close();
+  server.closeIdleConnections?.();
+  void app.closeBridge().catch(() => {
+    console.error('Bridge shutdown failed');
+    process.exitCode = 1;
+  });
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
