@@ -59,6 +59,10 @@ The Admin UI provides a central place to manage your `mcp-nexus` instance.
 -   **Usage**: View detailed tool usage statistics and query history, with options to filter by date range, tool, and client.
 -   **Settings**: Configure live server settings, such as the upstream key selection strategy and the search source mode.
 
+To change the Admin API base URL, edit it in **Settings**, select **Apply URL**, then **Test connection**. Changing origin asks for confirmation before the current admin token is sent. Leave the URL empty to use the current origin.
+
+A client token with no tool restriction can use all tools available on that server. An explicitly empty allowlist grants no tools.
+
 ## MCP Tools
 
 The server exposes the following tools to MCP clients.
