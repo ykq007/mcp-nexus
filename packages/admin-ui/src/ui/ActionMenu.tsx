@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Portal } from './Portal';
 
-export type ActionMenuOption = {
+type ActionMenuOption = {
   id: string;
   label: React.ReactNode;
   icon?: React.ReactNode;

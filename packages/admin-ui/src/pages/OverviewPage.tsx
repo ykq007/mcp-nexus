@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAdminResource } from '../lib/useAdminResource';
 import type {
   AdminApi,
   ClientTokenDto,
@@ -39,34 +40,17 @@ export function OverviewPage({
   onGoToPlayground: () => void;
 }) {
   const { t } = useTranslation('overview');
-  const { t: tc } = useTranslation('common');
-  const [data, setData] = useState<OverviewData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [keys, tokens, usageResponse, metrics, costEstimate] = await Promise.all([
-        api.listKeys(),
-        api.listTokens(),
-        api.listUsage({ limit: 10, order: 'desc' }),
-        api.getMetrics().catch(() => null),
-        api.getCostEstimate().catch(() => null)
-      ]);
-      setData({ keys, tokens, usage: usageResponse.logs, metrics, costEstimate });
-    } catch (e: any) {
-      setError(typeof e?.message === 'string' ? e.message : tc('errors.unknownError'));
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, tc]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const readOverview = useCallback(async (signal: AbortSignal) => {
+    const [keys, tokens, usage, metrics, costEstimate] = await Promise.all([
+      api.listKeys(signal),
+      api.listTokens(signal),
+      api.listUsage({ limit: 10, order: 'desc' }, signal),
+      api.getMetrics(signal).catch(() => null),
+      api.getCostEstimate(undefined, signal).catch(() => null)
+    ]);
+    return { keys, tokens, usage: usage.logs, metrics, costEstimate };
+  }, [api]);
+  const { data, loading, error, load } = useAdminResource<OverviewData | null>(readOverview, null);
 
   const kpis = useMemo(() => {
     const keys = data?.keys ?? [];

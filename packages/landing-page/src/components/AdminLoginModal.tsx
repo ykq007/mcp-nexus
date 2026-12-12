@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { loadRememberAdminTokenPreference } from '../lib/adminAuth';
+import { loadRememberAdminTokenPreference, verifyAdminToken } from '../lib/adminAuth';
 
 type AdminLoginModalProps = {
   open: boolean;
@@ -8,20 +8,6 @@ type AdminLoginModalProps = {
 };
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
-function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '');
-}
-
-function buildAdminUrl(baseUrl: string, path: string): string {
-  if (!path.startsWith('/')) throw new Error(`path must start with '/': ${path}`);
-  return baseUrl ? `${baseUrl}${path}` : path;
-}
-
-function getDefaultApiBaseUrl(): string {
-  const raw = import.meta.env.VITE_ADMIN_API_BASE;
-  return typeof raw === 'string' ? normalizeBaseUrl(raw) : '';
-}
 
 function CloseIcon() {
   return (
@@ -45,6 +31,7 @@ export function AdminLoginModal({ open, onClose, onSuccess }: AdminLoginModalPro
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const pending = useRef<AbortController | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
 
@@ -66,6 +53,8 @@ export function AdminLoginModal({ open, onClose, onSuccess }: AdminLoginModalPro
     closeBtnRef.current?.focus();
 
     return () => {
+      pending.current?.abort();
+      pending.current = null;
       document.body.style.overflow = prevOverflow;
       document.body.style.paddingRight = prevPad;
       (prevFocusRef.current ?? null)?.focus?.();
@@ -126,57 +115,30 @@ export function AdminLoginModal({ open, onClose, onSuccess }: AdminLoginModalPro
   // ── Form submission: validate via GET /admin/api/keys ───────────────────
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (pending.current) return;
     const token = adminToken.trim();
     if (!token) {
       setErrorMessage('Admin token is required.');
       return;
     }
 
+    const attempt = new AbortController();
+    pending.current = attempt;
     setSubmitting(true);
     setErrorMessage(null);
 
     try {
-      const response = await fetch(
-        buildAdminUrl(getDefaultApiBaseUrl(), '/admin/api/keys'),
-        { method: 'GET', headers: { authorization: `Bearer ${token}` } }
-      );
-
-      if (!response.ok) {
-        if (response.status === 401) {
-          setErrorMessage('Authentication failed. Check ADMIN_API_TOKEN and try again.');
-          return;
-        }
-        if (response.status === 404) {
-          setErrorMessage(
-            'Admin API not found at /admin/api. Check your deployment routing.'
-          );
-          return;
-        }
-
-        let details = '';
-        try {
-          const body = (await response.json()) as { error?: unknown };
-          if (typeof body?.error === 'string') details = body.error;
-        } catch {
-          // ignore JSON parse failures
-        }
-        setErrorMessage(
-          details
-            ? `Sign-in failed: ${details}`
-            : `Sign-in failed with HTTP ${response.status}.`
-        );
-        return;
+      await verifyAdminToken(token, attempt.signal);
+      if (!attempt.signal.aborted) onSuccess({ adminToken: token, remember });
+    } catch (error) {
+      if (!attempt.signal.aborted) {
+        setErrorMessage(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
       }
-
-      onSuccess({ adminToken: token, remember });
-    } catch (err) {
-      const reason =
-        typeof (err as { message?: unknown })?.message === 'string'
-          ? ` (${(err as { message: string }).message})`
-          : '';
-      setErrorMessage(`Network error: could not reach Admin API.${reason}`);
     } finally {
-      setSubmitting(false);
+      if (pending.current === attempt) {
+        pending.current = null;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -223,6 +185,7 @@ export function AdminLoginModal({ open, onClose, onSuccess }: AdminLoginModalPro
                 id="landing-admin-token"
                 type="password"
                 className="modal__input"
+                disabled={submitting}
                 value={adminToken}
                 onChange={(e) => setAdminToken(e.target.value)}
                 placeholder="Paste ADMIN_API_TOKEN"
@@ -235,6 +198,7 @@ export function AdminLoginModal({ open, onClose, onSuccess }: AdminLoginModalPro
             <label className="modal__remember">
               <input
                 type="checkbox"
+                disabled={submitting}
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
               />

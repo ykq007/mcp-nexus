@@ -10,10 +10,12 @@
     "testConnection": "Test connection"
   },
   "apiBaseUrl": {
+    "apply": "Apply URL",
+    "confirm": "Use {{destination}} as the Admin API and send your current admin token there?",
     "label": "Admin API base URL",
     "placeholder": "(empty = same origin)",
     "help": "In production, leave this empty when served from the bridge server. In dev, set to e.g. <mono>http://127.0.0.1:8787</mono>.",
-    "schemeTip": "Tip: include http:// or https:// (e.g. http://127.0.0.1:8787)"
+    "schemeTip": "Enter an HTTP or HTTPS address without credentials, a query or a fragment, or leave it empty for this site."
   },
   "auth": {
     "label": "Authentication",

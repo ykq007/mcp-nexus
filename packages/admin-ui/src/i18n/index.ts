@@ -78,7 +78,7 @@ export default i18n;
 
 export function changeLanguage(locale: SupportedLocale): void {
   i18n.changeLanguage(locale);
-  localStorage.setItem('mcp-nexus.locale', locale);
+  // The language detector already caches the locale when storage is available.
 }
 
 export function getCurrentLanguage(): SupportedLocale {

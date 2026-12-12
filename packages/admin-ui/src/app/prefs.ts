@@ -1,5 +1,5 @@
 import { readJson, writeJson } from '../lib/storage';
-import { loadAdminToken, persistAdminToken } from './adminAuth';
+import { ADMIN_PREFS_KEY, loadAdminToken, persistAdminToken } from '../browser/session';
 import type { SupportedLocale } from '../i18n';
 
 // Admin console supports light + dark, both first-class. Default: light.
@@ -14,11 +14,10 @@ export type AdminUiPrefs = {
 };
 
 const STORAGE_KEY_V1 = 'mcp-nexus.adminUiPrefs.v1';
-const STORAGE_KEY_V2 = 'mcp-nexus.adminUiPrefs.v2';
 
 export function loadPrefs(defaults: Partial<AdminUiPrefs> = {}): AdminUiPrefs {
-  const savedV2 = readJson<Partial<AdminUiPrefs>>(STORAGE_KEY_V2) ?? null;
-  const savedV1 = savedV2 ? null : (readJson<any>(STORAGE_KEY_V1) ?? null);
+  const savedV2 = readJson<Partial<AdminUiPrefs>>(ADMIN_PREFS_KEY) ?? null;
+  const savedV1 = savedV2 ? null : (readJson<{ apiBaseUrl?: unknown; adminToken?: unknown }>(STORAGE_KEY_V1) ?? null);
 
   const apiBaseUrl =
     typeof savedV2?.apiBaseUrl === 'string'
@@ -59,22 +58,25 @@ export function loadPrefs(defaults: Partial<AdminUiPrefs> = {}): AdminUiPrefs {
 
   const legacyAdminToken = typeof savedV1?.adminToken === 'string' ? savedV1.adminToken : '';
   if (legacyAdminToken.trim() && !loadAdminToken().trim()) {
-    persistAdminToken(legacyAdminToken, true);
+    persistAdminToken(legacyAdminToken, rememberAdminToken);
   }
 
   return { apiBaseUrl, theme, rememberAdminToken, sidebarCollapsed, locale };
 }
 
 export function savePrefs(next: AdminUiPrefs): void {
-  writeJson(STORAGE_KEY_V2, next);
+  writeJson(ADMIN_PREFS_KEY, next);
 }
 
 function inferLocale(): SupportedLocale {
   if (typeof window === 'undefined') return 'en';
-  const stored = localStorage.getItem('mcp-nexus.locale');
-  if (stored === 'zh-CN') return 'zh-CN';
-  if (stored === 'en') return 'en';
-  const browserLang = navigator.language || (navigator as any).userLanguage || '';
+  try {
+    const stored = localStorage.getItem('mcp-nexus.locale');
+    if (stored === 'zh-CN' || stored === 'en') return stored;
+  } catch {
+    // Use the browser language when localStorage is disabled.
+  }
+  const browserLang = window.navigator?.language ?? '';
   if (browserLang.startsWith('zh')) return 'zh-CN';
   return 'en';
 }

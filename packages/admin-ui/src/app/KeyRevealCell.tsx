@@ -18,22 +18,25 @@ interface KeyRevealCellProps {
 export function KeyRevealCell({ keyId, maskedKey, api, provider = 'tavily' }: KeyRevealCellProps) {
   const toast = useToast();
 
-  const handleReveal = async (): Promise<string> => {
+  const handleReveal = async (signal: AbortSignal): Promise<string> => {
     try {
       if (provider === 'brave') {
-        const { apiKey } = await api.revealBraveKey(keyId);
+        const { apiKey } = await api.revealBraveKey(keyId, signal);
         return apiKey;
       }
-      const { apiKey } = await api.revealKey(keyId);
+      const { apiKey } = await api.revealKey(keyId, signal);
       return apiKey;
-    } catch (e: any) {
-      toast.push({ title: 'Reveal failed', message: e.message || 'Error', variant: 'error' });
-      throw e;
+    } catch (error) {
+      if (!signal.aborted) {
+        toast.push({ title: 'Reveal failed', message: error instanceof Error ? error.message : 'Error', variant: 'error' });
+      }
+      throw error;
     }
   };
 
   return (
     <KeyReveal
+      key={`${provider}:${keyId}`}
       maskedValue={maskedKey}
       onReveal={handleReveal}
       copyLabel="Copy key"

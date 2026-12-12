@@ -11,20 +11,52 @@
  * Public API is kept stable so KeyRevealCell and TokensPage call it directly.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CopyButton } from './CopyButton';
 import { IconButton } from './IconButton';
 import { IconEye, IconEyeOff } from './icons';
+import { openSecretWindow } from './secretWindow';
+
+type LoadSecret = (signal: AbortSignal) => Promise<string>;
+type RevealState = 'idle' | 'loading' | 'revealed';
+
+function useSecretReveal(load: LoadSecret, durationMs: number, countdown = false) {
+  const [state, setState] = useState<RevealState>('idle');
+  const [cleartext, setCleartext] = useState<string | null>(null);
+  const [remaining, setRemaining] = useState(0);
+  const dispose = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => dispose.current?.(), []);
+
+  function clearReveal() {
+    dispose.current?.();
+    dispose.current = null;
+    setState('idle');
+    setCleartext(null);
+  }
+
+  function handleReveal() {
+    dispose.current?.();
+    setState('loading');
+    dispose.current = openSecretWindow(load, durationMs, (secret) => {
+      setCleartext(secret);
+      setRemaining(Math.ceil(durationMs / 1000));
+      setState('revealed');
+    }, clearReveal, countdown ? setRemaining : undefined);
+  }
+
+  return { state, cleartext, remaining, clearReveal, handleReveal };
+}
 
 /* -------------------------------------------------------------------------- */
 /*  Key reveal (inline table cell)                                             */
 /* -------------------------------------------------------------------------- */
 
-export interface KeyRevealProps {
+interface KeyRevealProps {
   /** Currently masked key string (e.g. "tvly-****…****") */
   maskedValue: string;
   /** Called when the user requests reveal; must return the cleartext. */
-  onReveal: () => Promise<string>;
+  onReveal: LoadSecret;
   /** Auto-hide after N ms. Defaults to 15 000 (15s). */
   autoHideMs?: number;
   /** Accessible label for the copy action */
@@ -32,74 +64,8 @@ export interface KeyRevealProps {
 }
 
 export function KeyReveal({ maskedValue, onReveal, autoHideMs = 15_000, copyLabel = 'Copy key' }: KeyRevealProps) {
-  const [revealed, setRevealed] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [cleartext, setCleartext] = useState<string | null>(null);
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMountedRef = useRef(true);
-
-  // Track mount state for async guard
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const clearReveal = useCallback(() => {
-    setRevealed(false);
-    setCleartext(null);
-    if (hideTimerRef.current) {
-      clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = null;
-    }
-  }, []);
-
-  // Auto-hide timer
-  useEffect(() => {
-    if (revealed && cleartext) {
-      hideTimerRef.current = setTimeout(clearReveal, autoHideMs);
-      return () => {
-        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-      };
-    }
-  }, [revealed, cleartext, autoHideMs, clearReveal]);
-
-  // Hide on window blur or tab hidden (shoulder-surfing risk)
-  useEffect(() => {
-    if (!revealed) return;
-    const onBlur = () => clearReveal();
-    const onVisibility = () => { if (document.hidden) clearReveal(); };
-    window.addEventListener('blur', onBlur);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [revealed, clearReveal]);
-
-  // Cleanup on unmount
-  useEffect(() => () => {
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-  }, []);
-
-  const handleToggle = async () => {
-    if (revealed) {
-      clearReveal();
-      return;
-    }
-    setLoading(true);
-    try {
-      const val = await onReveal();
-      if (!isMountedRef.current) return;
-      setCleartext(val);
-      setRevealed(true);
-    } catch {
-      // ignore — loading spinner stops regardless
-    } finally {
-      if (isMountedRef.current) setLoading(false);
-    }
-  };
+  const { state, cleartext, clearReveal, handleReveal } = useSecretReveal(onReveal, autoHideMs);
+  const revealed = state === 'revealed';
 
   return (
     <div className="keyReveal">
@@ -127,8 +93,8 @@ export function KeyReveal({ maskedValue, onReveal, autoHideMs = 15_000, copyLabe
         </span>
         <IconButton
           icon={revealed ? <IconEyeOff /> : <IconEye />}
-          onClick={handleToggle}
-          loading={loading}
+          onClick={revealed ? clearReveal : handleReveal}
+          loading={state === 'loading'}
           size="sm"
           aria-label={revealed ? 'Hide key' : 'Reveal key'}
           title={revealed ? 'Hide key' : 'Reveal key'}
@@ -142,9 +108,9 @@ export function KeyReveal({ maskedValue, onReveal, autoHideMs = 15_000, copyLabe
 /*  Token reveal (30s countdown variant)                                       */
 /* -------------------------------------------------------------------------- */
 
-export interface TokenRevealProps {
+interface TokenRevealProps {
   /** Called to get the cleartext token. */
-  onReveal: () => Promise<string>;
+  onReveal: LoadSecret;
   /** Window duration in seconds. Defaults to 30. */
   windowSecs?: number;
   /** Label for the reveal button trigger. */
@@ -162,77 +128,8 @@ export function TokenReveal({
   copyLabel = 'Copy token',
   onCopied
 }: TokenRevealProps) {
-  const [state, setState] = useState<'idle' | 'loading' | 'revealed'>('idle');
-  const [cleartext, setCleartext] = useState<string | null>(null);
-  const [remaining, setRemaining] = useState(windowSecs);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const isMountedRef = useRef(true);
-
-  // Track mount state for async guard
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const clearReveal = useCallback(() => {
-    setState('idle');
-    setCleartext(null);
-    setRemaining(windowSecs);
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  }, [windowSecs]);
-
-  // Countdown tick
-  useEffect(() => {
-    if (state !== 'revealed') return;
-    setRemaining(windowSecs);
-    timerRef.current = setInterval(() => {
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          clearReveal();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [state, windowSecs, clearReveal]);
-
-  // Auto-clear on blur / tab hidden
-  useEffect(() => {
-    if (state !== 'revealed') return;
-    const onBlur = () => clearReveal();
-    const onVisibility = () => { if (document.hidden) clearReveal(); };
-    window.addEventListener('blur', onBlur);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [state, clearReveal]);
-
-  // Cleanup on unmount
-  useEffect(() => () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-  }, []);
-
-  const handleReveal = async () => {
-    setState('loading');
-    try {
-      const val = await onReveal();
-      if (!isMountedRef.current) return;
-      setCleartext(val);
-      setState('revealed');
-    } catch {
-      if (isMountedRef.current) setState('idle');
-    }
-  };
+  const { state, cleartext, remaining, clearReveal, handleReveal } =
+    useSecretReveal(onReveal, windowSecs * 1000, true);
 
   if (state === 'idle' || state === 'loading') {
     return (

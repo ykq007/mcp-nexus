@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAdminResource } from '../lib/useAdminResource';
 import { useSearchParams } from 'react-router-dom';
 import type { AdminApi, ClientTokenDto } from '../lib/adminApi';
 import { formatDateTime, formatRelativeDate } from '../lib/format';
@@ -512,9 +513,7 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
   const { t: tc } = useTranslation('common');
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tokens, setTokens] = useState<ClientTokenDto[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { data: tokens, loading, error, load } = useAdminResource(api.listTokens, []);
 
   // Pagination state
   const [page, setPage] = useState(1);
@@ -547,6 +546,7 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
   const [createdToken, setCreatedToken] = useState<string | null>(null);
 
   // Setup drawer state (separate from create)
+  const pendingSetup = useRef<AbortController | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupClientToken, setSetupClientToken] = useState('');
   const [setupTargetId, setSetupTargetId] = useState(() => MCP_SETUP_TARGETS[0]?.id ?? 'http-curl');
@@ -581,23 +581,6 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
       setSearchParams(next, { replace: true });
     }
   }, [createFromUrl, searchParams, setSearchParams, setupFromUrl]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setTokens(await api.listTokens());
-    } catch (e: any) {
-      setError(typeof e?.message === 'string' ? e.message : tc('errors.unknownError'));
-      setTokens([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, tc]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // Derived stats
   const stats = useMemo(() => {
@@ -659,11 +642,9 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
 
   function closeCreate() {
     if (creating) return;
-    // Clear the created token from state/DOM on close — secret hygiene
-    setCreatedToken(null);
     setCreateOpen(false);
-    // Defer form reset until the drawer has animated out
-    setTimeout(resetCreateForm, 250);
+    // The drawer unmounts immediately. A delayed reset can erase a new form.
+    resetCreateForm();
   }
 
   async function onCreate() {
@@ -702,35 +683,43 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
     [setupTarget, apiBaseUrl, origin, setupClientToken]
   );
 
+  useEffect(() => () => pendingSetup.current?.abort(), [api]);
+
   function closeSetup() {
+    pendingSetup.current?.abort();
     setSetupOpen(false);
-    // Clear any revealed token from the setup drawer on close — secret hygiene
-    setTimeout(() => setSetupClientToken(''), 250);
+    setSetupClientToken('');
   }
 
-  // ---- Reveal via TokenReveal ----
-  // onRevealToken is passed into TokenReveal as an async factory.
-  // TokenReveal manages countdown, auto-clear on blur/hidden/timeout.
-  function makeRevealCallback(tok: ClientTokenDto) {
-    return async () => {
-      const res = await api.revealToken(tok.id);
-      return res.token;
-    };
-  }
-
-  // ---- Configure client from overflow menu ----
-  async function onConfigureClient(tok: ClientTokenDto) {
+  const revealToken = useCallback(async (id: string, signal: AbortSignal) => {
     try {
-      const res = await api.revealToken(tok.id);
-      setSetupClientToken(res.token);
-      setSetupOpen(true);
-    } catch (e: any) {
-      toast.push({
-        title: t('toast.revealFailed'),
-        message: typeof e?.message === 'string' ? e.message : tc('errors.unknownError')
-      });
+      return (await api.revealToken(id, signal)).token;
+    } catch (error) {
+      if (!signal.aborted) {
+        toast.push({
+          title: t('toast.revealFailed'),
+          message: error instanceof Error ? error.message : tc('errors.unknownError')
+        });
+      }
+      throw error;
     }
-  }
+  }, [api, t, tc, toast]);
+
+  const onConfigureClient = useCallback(async (tok: ClientTokenDto) => {
+    pendingSetup.current?.abort();
+    const attempt = new AbortController();
+    pendingSetup.current = attempt;
+    try {
+      const token = await revealToken(tok.id, attempt.signal);
+      if (attempt.signal.aborted) return;
+      setSetupClientToken(token);
+      setSetupOpen(true);
+    } catch {
+      // revealToken handles the error and suppresses cancelled requests.
+    } finally {
+      if (pendingSetup.current === attempt) pendingSetup.current = null;
+    }
+  }, [revealToken]);
 
   // ---- Revoke ----
   async function onRevokeToken() {
@@ -818,10 +807,6 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
   );
 
   // ---- Table columns ----
-  // We use a ref for revealCallbacks to avoid column re-creation on every render,
-  // since makeRevealCallback is stable per token id at render time.
-  const revealCallbacksRef = useRef<Map<string, () => Promise<string>>>(new Map());
-
   const columns = useMemo<DataTableColumn<ClientTokenDto>[]>(() => {
     const now = new Date();
     return [
@@ -928,16 +913,11 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
           const st = deriveTokenStatus(tok, now);
           const isRevoked = st === 'revoked';
 
-          // Stable reveal callback per token id
-          if (!revealCallbacksRef.current.has(tok.id)) {
-            revealCallbacksRef.current.set(tok.id, makeRevealCallback(tok));
-          }
-          const revealCb = revealCallbacksRef.current.get(tok.id)!;
-
           return (
             <div className="page-tokens__actionsCell">
               <TokenReveal
-                onReveal={revealCb}
+                key={tok.id}
+                onReveal={(signal) => revealToken(tok.id, signal)}
                 triggerLabel={t('actions.reveal')}
                 copyLabel={t('revealDialog.copyToken')}
               />
@@ -969,7 +949,7 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
         }
       }
     ];
-  }, [t, tc, timeT]);
+  }, [t, tc, timeT, revealToken, onConfigureClient]);
 
   const isFiltered = debouncedSearch.trim() !== '' || statusFilter !== 'all';
 

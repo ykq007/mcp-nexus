@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { normalizeBaseUrl, resolveAdminOrigin } from '../browser/adminHttp';
 import { useTranslation } from 'react-i18next';
 import { AdminApiError, type AdminApi, type SearchSourceMode, type ServerInfoDto } from '../lib/adminApi';
 import {
@@ -50,37 +51,47 @@ export function SettingsPage({
   const [savingSearchSourceMode, setSavingSearchSourceMode] = useState(false);
   const [savingResearch, setSavingResearch] = useState(false);
 
-  const baseUrlNeedsScheme = useMemo(
-    () =>
-      value.apiBaseUrl.trim() !== '' && !/^https?:\/\//.test(value.apiBaseUrl.trim()),
-    [value.apiBaseUrl]
-  );
+  // Never send credentials (or persist a new destination) while typing.
+  const [baseDraft, setBaseDraft] = useState(value.apiBaseUrl);
+  const sameOrigin = typeof window === 'undefined' ? '' : window.location.origin;
+  const destination = resolveAdminOrigin(baseDraft, sameOrigin);
+  const baseChanged = baseDraft !== value.apiBaseUrl;
+
+  function applyBaseUrl() {
+    if (!baseChanged || destination === null) return;
+    const current = resolveAdminOrigin(value.apiBaseUrl, sameOrigin);
+    if (signedIn && destination !== current && !window.confirm(t('apiBaseUrl.confirm', { destination }))) return;
+    const apiBaseUrl = normalizeBaseUrl(baseDraft);
+    setBaseDraft(apiBaseUrl);
+    onChange({ ...value, apiBaseUrl });
+  }
 
   /* ── Server info fetch ───────────────────────────────────────────────────── */
   useEffect(() => {
-    let cancelled = false;
     if (!signedIn) {
       setServerInfo(null);
       setServerInfoError(null);
       return;
     }
+    const request = new AbortController();
+    setServerInfo(null);
     setServerInfoError(null);
     api
-      .getServerInfo()
+      .getServerInfo(request.signal)
       .then((info) => {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         setServerInfo(info);
         setServerStrategyDraft(info.tavilyKeySelectionStrategy);
         setSearchSourceModeDraft(info.searchSourceMode);
       })
       .catch((e: any) => {
-        if (cancelled) return;
+        if (request.signal.aborted) return;
         const msg =
           typeof e?.message === 'string' ? e.message : tc('errors.unknownError');
         setServerInfoError(msg);
       });
     return () => {
-      cancelled = true;
+      request.abort();
     };
   }, [api, signedIn, tc]);
 
@@ -235,13 +246,14 @@ export function SettingsPage({
             <input
               id="api-base-url-input"
               className="input mono"
-              value={value.apiBaseUrl}
-              onChange={(e) => onChange({ ...value, apiBaseUrl: e.target.value })}
+              value={baseDraft}
+              aria-invalid={destination === null}
+              onChange={(e) => setBaseDraft(e.target.value)}
               placeholder={t('apiBaseUrl.placeholder')}
               autoComplete="off"
               spellCheck={false}
             />
-            {baseUrlNeedsScheme ? (
+            {destination === null ? (
               <div className="settings-scheme-warning" role="alert">
                 <IconAlertCircle aria-hidden="true" />
                 <span>{t('apiBaseUrl.schemeTip')}</span>
@@ -262,12 +274,12 @@ export function SettingsPage({
             <button
               type="button"
               className="btn"
-              onClick={testConnection}
-              disabled={testing}
+              onClick={baseChanged ? applyBaseUrl : testConnection}
+              disabled={testing || destination === null}
               style={{ alignSelf: 'flex-start' }}
             >
-              <IconRefresh className={testing ? 'spin' : ''} />
-              {t('actions.testConnection')}
+              {!baseChanged && <IconRefresh className={testing ? 'spin' : ''} />}
+              {baseChanged ? t('apiBaseUrl.apply') : t('actions.testConnection')}
             </button>
           </div>
 

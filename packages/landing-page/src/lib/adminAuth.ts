@@ -1,124 +1,57 @@
-type StorageLike = {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem: (key: string) => void;
-};
+import {
+  ADMIN_PREFS_KEY,
+  AdminApiError,
+  createAdminRequest,
+  defaultApiBaseUrl,
+  loadAdminToken,
+  resolveAdminOrigin
+} from '@mcp-nexus/admin-ui/browser';
 
-export const ADMIN_SESSION_TOKEN_KEY = 'mcp-nexus.adminUiAdminToken.session.v1';
-export const ADMIN_LOCAL_TOKEN_KEY = 'mcp-nexus.adminUiAdminToken.local.v1';
-const ADMIN_PREFS_KEY = 'mcp-nexus.adminUiPrefs.v2';
-
-function safeGet(storage: StorageLike | null | undefined, key: string): string | null {
+function readPreferences(): Record<string, unknown> {
   try {
-    return storage?.getItem(key) ?? null;
+    const raw = localStorage.getItem(ADMIN_PREFS_KEY);
+    const saved: unknown = raw && JSON.parse(raw);
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return { ...saved };
   } catch {
-    return null;
+    // Corrupt preferences or blocked storage.
   }
-}
-
-function safeSet(storage: StorageLike | null | undefined, key: string, value: string): void {
-  try {
-    storage?.setItem(key, value);
-  } catch {
-    // ignore (storage may be disabled)
-  }
-}
-
-function safeRemove(storage: StorageLike | null | undefined, key: string): void {
-  try {
-    storage?.removeItem(key);
-  } catch {
-    // ignore (storage may be disabled)
-  }
-}
-
-function defaultSessionStorage(): StorageLike | null {
-  try {
-    if (typeof sessionStorage === 'undefined') return null;
-    return sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-function defaultLocalStorage(): StorageLike | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    return localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function loadAdminToken(opts: { session?: StorageLike | null; local?: StorageLike | null } = {}): string {
-  const session = opts.session ?? defaultSessionStorage();
-  const local = opts.local ?? defaultLocalStorage();
-
-  const sessionToken = safeGet(session, ADMIN_SESSION_TOKEN_KEY);
-  if (typeof sessionToken === 'string' && sessionToken.trim()) return sessionToken.trim();
-
-  const localToken = safeGet(local, ADMIN_LOCAL_TOKEN_KEY);
-  if (typeof localToken === 'string' && localToken.trim()) return localToken.trim();
-
-  return '';
-}
-
-export function persistAdminToken(
-  token: string,
-  remember: boolean,
-  opts: { session?: StorageLike | null; local?: StorageLike | null } = {}
-): void {
-  const session = opts.session ?? defaultSessionStorage();
-  const local = opts.local ?? defaultLocalStorage();
-  const trimmed = token.trim();
-
-  if (!trimmed) {
-    safeRemove(session, ADMIN_SESSION_TOKEN_KEY);
-    safeRemove(local, ADMIN_LOCAL_TOKEN_KEY);
-    return;
-  }
-
-  if (remember) {
-    safeSet(local, ADMIN_LOCAL_TOKEN_KEY, trimmed);
-    safeRemove(session, ADMIN_SESSION_TOKEN_KEY);
-    return;
-  }
-
-  safeSet(session, ADMIN_SESSION_TOKEN_KEY, trimmed);
-  safeRemove(local, ADMIN_LOCAL_TOKEN_KEY);
-}
-
-function hasRememberedAdminToken(opts: { local?: StorageLike | null } = {}): boolean {
-  const local = opts.local ?? defaultLocalStorage();
-  const token = safeGet(local, ADMIN_LOCAL_TOKEN_KEY);
-  return typeof token === 'string' && token.trim().length > 0;
+  return {};
 }
 
 export function loadRememberAdminTokenPreference(): boolean {
-  try {
-    const raw = localStorage.getItem(ADMIN_PREFS_KEY);
-    if (typeof raw === 'string' && raw.trim()) {
-      const parsed = JSON.parse(raw) as { rememberAdminToken?: unknown };
-      if (typeof parsed?.rememberAdminToken === 'boolean') {
-        return parsed.rememberAdminToken;
-      }
-    }
-  } catch {
-    // ignore parse/storage failures
-  }
-  return hasRememberedAdminToken();
+  const { rememberAdminToken } = readPreferences();
+  if (typeof rememberAdminToken === 'boolean') return rememberAdminToken;
+  return Boolean(loadAdminToken({ session: null }));
 }
 
 export function persistRememberAdminTokenPreference(remember: boolean): void {
   try {
-    const raw = localStorage.getItem(ADMIN_PREFS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const next =
-      parsed && typeof parsed === 'object'
-        ? { ...(parsed as Record<string, unknown>), rememberAdminToken: remember }
-        : { rememberAdminToken: remember };
-    localStorage.setItem(ADMIN_PREFS_KEY, JSON.stringify(next));
+    const prefs = { ...readPreferences(), rememberAdminToken: remember };
+    localStorage.setItem(ADMIN_PREFS_KEY, JSON.stringify(prefs));
   } catch {
-    // ignore storage write failures
+    // Preferences are optional. Credential storage is checked separately.
+  }
+}
+
+export async function verifyAdminToken(token: string, signal: AbortSignal): Promise<void> {
+  const { apiBaseUrl } = readPreferences();
+  const baseUrl = typeof apiBaseUrl === 'string' ? apiBaseUrl : defaultApiBaseUrl();
+  const origin = window.location.origin;
+  const destination = resolveAdminOrigin(baseUrl, origin);
+  if (!destination) throw new Error('Invalid Admin API base URL.');
+  if (destination !== origin && !window.confirm(`Send your admin token to ${destination} to sign in?`)) {
+    throw new Error('Sign-in cancelled. No token was sent.');
+  }
+  const request = createAdminRequest({ baseUrl, adminToken: token });
+  try {
+    const keys = await request('/admin/api/keys', { signal });
+    // A successful status alone may just be the SPA fallback or a proxy page.
+    if (!Array.isArray(keys)) throw new Error('Unexpected Admin API response. Check your deployment routing.');
+  } catch (error) {
+    if (error instanceof AdminApiError) {
+      if (error.status === 401) throw new Error('Authentication failed. Check ADMIN_API_TOKEN and try again.');
+      if (error.status === 404) throw new Error('Admin API not found at /admin/api. Check your deployment routing.');
+    }
+    throw error;
   }
 }

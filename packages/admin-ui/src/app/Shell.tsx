@@ -14,7 +14,7 @@ import {
   IconSun,
   IconToken,
 } from '../ui/icons';
-import { ROUTE_PATHS } from './routePaths';
+import { ROUTE_PATHS } from '../browser/routes';
 import { buildLandingLoginUrl } from './loginUrl';
 import '../styles/pages/shell.css';
 
