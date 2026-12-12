@@ -10,10 +10,12 @@
     "testConnection": "测试连接"
   },
   "apiBaseUrl": {
+    "apply": "应用网址",
+    "confirm": "要将 {{destination}} 设为管理 API 并将当前管理员令牌发送到该地址吗？",
     "label": "管理员 API 基础 URL",
     "placeholder": "（空 = 同源）",
     "help": "在生产环境中，当从桥接服务器提供服务时，请将此留空。在开发环境中，设置为例如 <mono>http://127.0.0.1:8787</mono>。",
-    "schemeTip": "提示：请包含 http:// 或 https://（例如 http://127.0.0.1:8787）"
+    "schemeTip": "输入不含登录凭据、查询或片段的 HTTP 或 HTTPS 地址，或留空以使用当前网站。"
   },
   "auth": {
     "label": "认证",

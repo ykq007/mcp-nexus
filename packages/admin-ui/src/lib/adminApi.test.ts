@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AdminApiError, buildAdminUrl, createAdminApi, normalizeBaseUrl } from './adminApi';
+import { AdminApiError, createAdminApi } from './adminApi';
+import { buildAdminUrl, normalizeBaseUrl } from '../browser/adminHttp';
 
 function jsonResponse(status: number, body: any) {
   return new Response(JSON.stringify(body), {
@@ -151,5 +152,61 @@ describe('adminApi', () => {
     expect(url).toBe('/admin/api/tokens/tok_123/reveal');
     expect(init.method).toBe('GET');
     expect(init.headers.authorization).toBe('Bearer t0k');
+  });
+});
+
+describe('admin request safety', () => {
+  it.each([
+    'https://', '//not-an-origin.example', 'https://me:password@console.example',
+    'https://console.example/?part', 'https://console.example/#hash', 'file:///tmp/test',
+    'https://console.example\\wrong', 'https://console.example/ a'
+  ])('does not send a bearer token to an invalid base (%s)', async (baseUrl) => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const api = createAdminApi({ baseUrl, adminToken: 'fixture' }, { fetchImpl });
+    await expect(api.listKeys()).rejects.toMatchObject({ status: 0 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('sends matching summary and cost filters, omitting unrelated fields', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
+    const api = createAdminApi({ baseUrl: '/proxy/', adminToken: 'fixture' }, { fetchImpl });
+    const filters = { dateFrom: '2026-02-04T00:00:00Z', dateTo: '2026-02-04T23:59:59Z', toolName: 'omitted' };
+    await api.getUsageSummary(filters);
+    await api.getCostEstimate(filters);
+    const suffix = '?dateFrom=2026-02-04T00%3A00%3A00Z&dateTo=2026-02-04T23%3A59%3A59Z';
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      '/proxy/admin/api/usage/summary' + suffix, '/proxy/admin/api/cost-estimate' + suffix
+    ]);
+  });
+
+  it('never signs out from an obsolete request that resolves after cancellation', async () => {
+    const request = new AbortController();
+    const onAuthFailure = vi.fn();
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      request.abort();
+      return Response.json({}, { status: 401 });
+    });
+    const api = createAdminApi({ baseUrl: '', adminToken: 'fixture' }, { fetchImpl, onAuthFailure });
+    await expect(api.listTokens(request.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(onAuthFailure).not.toHaveBeenCalled();
+    expect(fetchImpl.mock.calls[0][1]?.signal).toBe(request.signal);
+  });
+
+  it('does not surface proxy text on a malformed success response', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('untrusted proxy response'));
+    const api = createAdminApi({ baseUrl: '', adminToken: 'fixture' }, { fetchImpl });
+    await expect(api.listKeys()).rejects.toMatchObject({ message: 'Invalid JSON response from Admin API.', status: 200 });
+  });
+
+  it('preserves the admin token creation body and JSON headers', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ id: 'id', token: 'fixture' }));
+    const api = createAdminApi({ baseUrl: '', adminToken: 'fixture' }, { fetchImpl });
+    const token = { allowedTools: ['tavily_search'], rateLimit: { requestsPerMinute: 4 }, expiresInSeconds: 3600 };
+    await api.createToken(token);
+    expect(fetchImpl).toHaveBeenCalledWith('/admin/api/tokens', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify(token),
+      headers: { authorization: 'Bearer fixture', 'content-type': 'application/json' }
+    }));
   });
 });

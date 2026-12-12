@@ -1,3 +1,6 @@
+import { createAdminRequest } from '../browser/adminHttp';
+export { AdminApiError } from '../browser/adminHttp';
+
 export type TavilyKeyStatus = 'active' | 'disabled' | 'cooldown' | 'invalid';
 export type BraveKeyStatus = 'active' | 'disabled' | 'invalid';
 export type SearchSourceMode = 'tavily_only' | 'brave_only' | 'combined' | 'brave_prefer_tavily_fallback';
@@ -157,7 +160,7 @@ export type KeyExportDto = {
     cooldownUntil: string | null;
     lastUsedAt: string | null;
     createdAt: string;
-    [key: string]: any;
+    [key: string]: unknown;
   }>;
   brave?: Array<{
     id: string;
@@ -167,7 +170,7 @@ export type KeyExportDto = {
     status: BraveKeyStatus;
     lastUsedAt: string | null;
     createdAt: string;
-    [key: string]: any;
+    [key: string]: unknown;
   }>;
   decryptErrors?: Array<{
     provider: 'tavily' | 'brave';
@@ -198,50 +201,40 @@ type AdminApiConfig = {
   adminToken: string;
 };
 
-export class AdminApiError extends Error {
-  readonly status: number;
-
-  constructor(message: string, opts: { status: number }) {
-    super(message);
-    this.name = 'AdminApiError';
-    this.status = opts.status;
-  }
-}
-
 export type AdminApi = {
-  getServerInfo: () => Promise<ServerInfoDto>;
+  getServerInfo: (signal?: AbortSignal) => Promise<ServerInfoDto>;
   updateServerInfo: (input: Partial<Pick<ServerInfoDto, 'tavilyKeySelectionStrategy' | 'searchSourceMode' | 'researchEnabled'>>) => Promise<ServerInfoDto & { ok: true }>;
 
-  getMetrics: () => Promise<MetricsDto>;
+  getMetrics: (signal?: AbortSignal) => Promise<MetricsDto>;
 
-  listKeys: () => Promise<TavilyKeyDto[]>;
+  listKeys: (signal?: AbortSignal) => Promise<TavilyKeyDto[]>;
   createKey: (input: { label: string; apiKey: string }) => Promise<{ id: string }>;
-  revealKey: (id: string) => Promise<{ apiKey: string }>;
+  revealKey: (id: string, signal?: AbortSignal) => Promise<{ apiKey: string }>;
   updateKeyStatus: (id: string, status: TavilyKeyStatus) => Promise<{ ok: true }>;
   deleteKey: (id: string) => Promise<{ ok: true }>;
   refreshKeyCredits: (id: string) => Promise<{ remainingCredits: number; totalCredits: number }>;
   syncAllKeyCredits: () => Promise<{ ok: true; total: number; success: number; failed: number }>;
 
-  listBraveKeys: () => Promise<BraveKeyDto[]>;
+  listBraveKeys: (signal?: AbortSignal) => Promise<BraveKeyDto[]>;
   createBraveKey: (input: { label: string; apiKey: string }) => Promise<{ id: string }>;
-  revealBraveKey: (id: string) => Promise<{ apiKey: string }>;
+  revealBraveKey: (id: string, signal?: AbortSignal) => Promise<{ apiKey: string }>;
   updateBraveKeyStatus: (id: string, status: BraveKeyStatus) => Promise<{ ok: true }>;
   deleteBraveKey: (id: string) => Promise<{ ok: true }>;
 
-  listTokens: () => Promise<ClientTokenDto[]>;
+  listTokens: (signal?: AbortSignal) => Promise<ClientTokenDto[]>;
   createToken: (input: {
     description?: string;
     expiresInSeconds?: number;
     allowedTools?: string[];
     rateLimit?: { requestsPerMinute: number };
   }) => Promise<{ id: string; token: string }>;
-  revealToken: (id: string) => Promise<{ token: string }>;
+  revealToken: (id: string, signal?: AbortSignal) => Promise<{ token: string }>;
   revokeToken: (id: string) => Promise<{ ok: true }>;
   deleteToken: (id: string) => Promise<{ ok: true }>;
 
-  listUsage: (filters?: TavilyToolUsageFilters) => Promise<TavilyToolUsageResponseDto>;
-  getUsageSummary: (filters?: { dateFrom?: string; dateTo?: string }) => Promise<TavilyToolUsageSummaryDto>;
-  getCostEstimate: (filters?: { dateFrom?: string; dateTo?: string }) => Promise<CostEstimateDto>;
+  listUsage: (filters?: TavilyToolUsageFilters, signal?: AbortSignal) => Promise<TavilyToolUsageResponseDto>;
+  getUsageSummary: (filters?: { dateFrom?: string; dateTo?: string }, signal?: AbortSignal) => Promise<TavilyToolUsageSummaryDto>;
+  getCostEstimate: (filters?: { dateFrom?: string; dateTo?: string }, signal?: AbortSignal) => Promise<CostEstimateDto>;
 
   exportKeys: () => Promise<KeyExportDto>;
   importKeys: (payload: KeyExportDto) => Promise<BatchImportResult>;
@@ -254,117 +247,37 @@ export function createAdminApi(
     onAuthFailure?: () => void;
   } = {}
 ): AdminApi {
-  const fetchImpl = opts.fetchImpl ?? fetch;
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
-
-  function isProbablyHtmlResponse(res: Response, text: string): boolean {
-    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    if (contentType.includes('text/html')) return true;
-    const trimmed = text.trimStart().toLowerCase();
-    return trimmed.startsWith('<!doctype html') || trimmed.startsWith('<html');
-  }
-
-  async function parseOrThrow(res: Response): Promise<any> {
-    const text = await res.text();
-    if (!res.ok && isProbablyHtmlResponse(res, text)) {
-      throw new AdminApiError(
-        `Server returned an HTML error page (HTTP ${res.status}). This usually means the backend threw an exception or the request was routed to an error page. Check the server logs and verify env vars (DATABASE_URL, ADMIN_API_TOKEN, KEY_ENCRYPTION_SECRET).`,
-        { status: res.status }
-      );
-    }
-    const body = safeJson(text);
-    if (res.ok) return body;
-
-    if (res.status === 401) {
-      try {
-        opts.onAuthFailure?.();
-      } catch {
-        // best-effort; auth failure should still surface
-      }
-      throw new AdminApiError('Unauthorized (401): token must match server ADMIN_API_TOKEN', { status: 401 });
-    }
-
-    if (res.status === 404) {
-      throw new AdminApiError('Not found (404): check Admin API base URL and that /admin/api routes exist', { status: 404 });
-    }
-
-    const message =
-      typeof body?.error === 'string'
-        ? body.error
-        : typeof body?.message === 'string'
-          ? body.message
-          : res.statusText || `HTTP ${res.status}`;
-
-    throw new AdminApiError(message, { status: res.status });
-  }
-
-  async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetchImpl(buildAdminUrl(baseUrl, path), {
-        ...init,
-        headers: {
-          ...(init.headers ?? {}),
-          authorization: `Bearer ${config.adminToken}`,
-          'content-type': 'application/json'
-        }
-      });
-    } catch (err: unknown) {
-      const reason = typeof (err as any)?.message === 'string' ? ` (${(err as any).message})` : '';
-      throw new AdminApiError(
-        `Network error: could not reach Admin API. In local dev, enable the Vite /admin/api proxy or set Settings → Admin API base URL to http://127.0.0.1:8787.${reason}`,
-        { status: 0 }
-      );
-    }
-    return parseOrThrow(res);
-  }
-
-  async function getJson<T>(path: string): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetchImpl(buildAdminUrl(baseUrl, path), {
-        method: 'GET',
-        headers: { authorization: `Bearer ${config.adminToken}` }
-      });
-    } catch (err: unknown) {
-      const reason = typeof (err as any)?.message === 'string' ? ` (${(err as any).message})` : '';
-      throw new AdminApiError(
-        `Network error: could not reach Admin API. In local dev, enable the Vite /admin/api proxy or set Settings → Admin API base URL to http://127.0.0.1:8787.${reason}`,
-        { status: 0 }
-      );
-    }
-    return parseOrThrow(res);
-  }
+  const requestJson = createAdminRequest(config, opts);
 
   return {
-    getServerInfo: () => getJson('/admin/api/server-info'),
+    getServerInfo: (signal) => requestJson('/admin/api/server-info', { signal }),
     updateServerInfo: (input) => requestJson('/admin/api/server-info', { method: 'PATCH', body: JSON.stringify(input) }),
 
-    getMetrics: () => getJson('/admin/api/metrics'),
+    getMetrics: (signal) => requestJson('/admin/api/metrics', { signal }),
 
-    listKeys: () => getJson('/admin/api/keys'),
+    listKeys: (signal) => requestJson('/admin/api/keys', { signal }),
     createKey: (input) => requestJson('/admin/api/keys', { method: 'POST', body: JSON.stringify(input) }),
-    revealKey: (id) => getJson(`/admin/api/keys/${encodeURIComponent(id)}/reveal`),
+    revealKey: (id, signal) => requestJson(`/admin/api/keys/${encodeURIComponent(id)}/reveal`, { signal }),
     updateKeyStatus: (id, status) =>
       requestJson(`/admin/api/keys/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     deleteKey: (id) => requestJson(`/admin/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE', body: '{}' }),
     refreshKeyCredits: (id) => requestJson(`/admin/api/keys/${encodeURIComponent(id)}/refresh-credits`, { method: 'POST', body: '{}' }),
     syncAllKeyCredits: () => requestJson('/admin/api/keys/sync-credits', { method: 'POST', body: '{}' }),
 
-    listBraveKeys: () => getJson('/admin/api/brave-keys'),
+    listBraveKeys: (signal) => requestJson('/admin/api/brave-keys', { signal }),
     createBraveKey: (input) => requestJson('/admin/api/brave-keys', { method: 'POST', body: JSON.stringify(input) }),
-    revealBraveKey: (id) => getJson(`/admin/api/brave-keys/${encodeURIComponent(id)}/reveal`),
+    revealBraveKey: (id, signal) => requestJson(`/admin/api/brave-keys/${encodeURIComponent(id)}/reveal`, { signal }),
     updateBraveKeyStatus: (id, status) =>
       requestJson(`/admin/api/brave-keys/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     deleteBraveKey: (id) => requestJson(`/admin/api/brave-keys/${encodeURIComponent(id)}`, { method: 'DELETE', body: '{}' }),
 
-    listTokens: () => getJson('/admin/api/tokens'),
+    listTokens: (signal) => requestJson('/admin/api/tokens', { signal }),
     createToken: (input) => requestJson('/admin/api/tokens', { method: 'POST', body: JSON.stringify(input) }),
-    revealToken: (id) => getJson(`/admin/api/tokens/${encodeURIComponent(id)}/reveal`),
+    revealToken: (id, signal) => requestJson(`/admin/api/tokens/${encodeURIComponent(id)}/reveal`, { signal }),
     revokeToken: (id) => requestJson(`/admin/api/tokens/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: '{}' }),
     deleteToken: (id) => requestJson(`/admin/api/tokens/${encodeURIComponent(id)}`, { method: 'DELETE', body: '{}' }),
 
-    listUsage: (filters = {}) => {
+    listUsage: (filters = {}, signal) => {
       const params = new URLSearchParams();
       if (filters.page) params.set('page', filters.page.toString());
       if (filters.limit) params.set('limit', filters.limit.toString());
@@ -378,49 +291,20 @@ export function createAdminApi(
 
       const queryString = params.toString();
       const path = queryString ? `/admin/api/usage?${queryString}` : '/admin/api/usage';
-      return getJson(path);
+      return requestJson(path, { signal });
     },
 
-    getUsageSummary: (filters = {}) => {
-      const params = new URLSearchParams();
-      if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
-      if (filters.dateTo) params.set('dateTo', filters.dateTo);
-      const queryString = params.toString();
-      const path = queryString ? `/admin/api/usage/summary?${queryString}` : '/admin/api/usage/summary';
-      return getJson(path);
-    },
+    getUsageSummary: (filters, signal) => requestJson(withDateRange('/admin/api/usage/summary', filters), { signal }),
+    getCostEstimate: (filters, signal) => requestJson(withDateRange('/admin/api/cost-estimate', filters), { signal }),
 
-    getCostEstimate: (filters = {}) => {
-      const params = new URLSearchParams();
-      if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
-      if (filters.dateTo) params.set('dateTo', filters.dateTo);
-      const queryString = params.toString();
-      const path = queryString ? `/admin/api/cost-estimate?${queryString}` : '/admin/api/cost-estimate';
-      return getJson(path);
-    },
-
-    exportKeys: () => getJson('/admin/api/keys/export'),
+    exportKeys: () => requestJson('/admin/api/keys/export'),
     importKeys: (payload) => requestJson('/admin/api/keys/import', { method: 'POST', body: JSON.stringify(payload) })
   };
 }
 
-export function normalizeBaseUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  return trimmed.replace(/\/+$/, '');
-}
-
-export function buildAdminUrl(baseUrl: string, path: string): string {
-  if (!path.startsWith('/')) {
-    throw new Error(`path must start with '/': ${path}`);
-  }
-  return baseUrl ? `${baseUrl}${path}` : path;
-}
-
-function safeJson(text: string): any {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { message: text };
-  }
+function withDateRange(path: string, { dateFrom, dateTo }: { dateFrom?: string; dateTo?: string } = {}): string {
+  const params = new URLSearchParams();
+  if (dateFrom) params.set('dateFrom', dateFrom);
+  if (dateTo) params.set('dateTo', dateTo);
+  return params.size ? `${path}?${params}` : path;
 }

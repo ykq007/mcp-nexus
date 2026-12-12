@@ -1,3 +1,4 @@
+import '../i18n';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

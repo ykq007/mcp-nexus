@@ -4,7 +4,7 @@ import type { Env } from './env.js';
 export type WorkerVariables = {
   clientTokenId?: string;
   clientTokenPrefix?: string;
-  clientTokenAllowedTools?: string | null;
+  clientTokenAllowedTools?: string[] | null;
   clientTokenRateLimit?: number | null;
 };
 

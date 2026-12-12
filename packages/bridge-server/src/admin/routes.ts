@@ -1,52 +1,22 @@
 import type { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@mcp-nexus/db';
-import type { TavilyKeySelectionStrategy, SearchSourceMode } from '@mcp-nexus/core';
+import type { SearchSourceMode } from '@mcp-nexus/core';
 import { decryptAes256Gcm, encryptAes256Gcm, sha256Bytes, tryParseAes256GcmKeyFromEnv } from '../crypto/crypto.js';
-import { FixedWindowRateLimiter } from '../auth/rateLimit.js';
+import { configuredLimit, FixedWindowRateLimiter } from '../auth/rateLimit.js';
 import { requireAdminToken } from './adminAuth.js';
 import { fetchTavilyCredits, releaseCreditsRefreshLock, tryAcquireCreditsRefreshLock } from '../tavily/credits.js';
-import { ServerSettings } from '../settings/serverSettings.js';
+import type { ServerSettings } from '../settings/serverSettings.js';
+import { asyncHandler } from '../asyncHandler.js';
+import { parseTokenRequest, storedTools } from '../auth/tokenSettings.js';
 
-function asyncHandler(fn: (req: any, res: any, next: any) => Promise<void>) {
-  return (req: any, res: any, next: any) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
-}
-
-function maskTavilyApiKey(apiKey: string): string {
-  const raw = apiKey.trim();
-  if (!raw) return '';
-  const hasPrefix = raw.startsWith('tvly-');
-  const prefix = hasPrefix ? 'tvly-' : '';
-  const rest = hasPrefix ? raw.slice(5) : raw;
-  if (rest.length <= 8) {
-    const start = rest.slice(0, Math.min(2, rest.length));
-    const end = rest.slice(Math.max(0, rest.length - 2));
-    return `${prefix}${start}...${end}`;
-  }
-  return `${prefix}${rest.slice(0, 4)}...${rest.slice(-4)}`;
-}
-
-function maskBraveApiKey(apiKey: string): string {
-  const raw = apiKey.trim();
-  if (!raw) return '';
-  const hasPrefix = raw.startsWith('BSA');
-  const prefix = hasPrefix ? 'BSA' : '';
-  const rest = hasPrefix ? raw.slice(3) : raw;
-  if (rest.length <= 8) {
-    const start = rest.slice(0, Math.min(2, rest.length));
-    const end = rest.slice(Math.max(0, rest.length - 2));
-    return `${prefix}${start}...${end}`;
-  }
-  return `${prefix}${rest.slice(0, 4)}...${rest.slice(-4)}`;
-}
-
-function normalizeBasePath(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '/admin';
-  if (!trimmed.startsWith('/')) return `/${trimmed}`;
-  return trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed;
+function maskKey(input: string, marker: 'tvly-' | 'BSA'): string {
+  const raw = input.trim();
+  const prefix = raw.startsWith(marker) ? marker : '';
+  const value = raw.slice(prefix.length);
+  // A short test key must never appear verbatim in the list.
+  if (value.length <= 8) return prefix + '...';
+  return prefix + value.slice(0, 4) + '...' + value.slice(-4);
 }
 
 export function registerAdminRoutes(
@@ -54,11 +24,11 @@ export function registerAdminRoutes(
   prisma: PrismaClient,
   opts: {
     serverSettings: ServerSettings;
-    basePath?: string;
   }
 ) {
-  const basePath = normalizeBasePath(opts.basePath ?? '/admin');
-  const p = (subpath: string) => `${basePath}${subpath}`;
+  // Register both URL forms together so a legacy URL shares the same limiter.
+  const basePath = ['/admin/api', '/admin'];
+  const p = (subpath: string) => basePath.map(base => base + subpath);
   const requireAdmin = requireAdminToken();
   const parsedKey = tryParseAes256GcmKeyFromEnv('KEY_ENCRYPTION_SECRET');
   if (!parsedKey.ok) {
@@ -70,7 +40,7 @@ export function registerAdminRoutes(
   }
   const encryptionKey = parsedKey.key;
   const revealLimiter = new FixedWindowRateLimiter({
-    maxPerWindow: Number(process.env.ADMIN_KEY_REVEAL_RATE_LIMIT_PER_MINUTE ?? '20'),
+    maxPerWindow: configuredLimit(process.env.ADMIN_KEY_REVEAL_RATE_LIMIT_PER_MINUTE, 20),
     windowMs: 60_000
   });
 
@@ -97,7 +67,6 @@ export function registerAdminRoutes(
         res.status(400).json({ error: 'tavilyKeySelectionStrategy must be "round_robin" or "random"' });
         return;
       }
-      await opts.serverSettings.setTavilyKeySelectionStrategy(tavilyKeySelectionStrategy as TavilyKeySelectionStrategy);
     }
 
     // Validate searchSourceMode if provided
@@ -107,7 +76,6 @@ export function registerAdminRoutes(
         res.status(400).json({ error: 'searchSourceMode must be one of: tavily_only, brave_only, combined, brave_prefer_tavily_fallback' });
         return;
       }
-      await opts.serverSettings.setSearchSourceMode(searchSourceMode as SearchSourceMode);
     }
 
     // Validate researchEnabled if provided
@@ -116,8 +84,12 @@ export function registerAdminRoutes(
         res.status(400).json({ error: 'researchEnabled must be a boolean' });
         return;
       }
-      await opts.serverSettings.setResearchEnabled(researchEnabled);
     }
+
+    // Validate the complete patch before writing any setting.
+    if (tavilyKeySelectionStrategy !== undefined) await opts.serverSettings.setTavilyKeySelectionStrategy(tavilyKeySelectionStrategy);
+    if (searchSourceMode !== undefined) await opts.serverSettings.setSearchSourceMode(searchSourceMode);
+    if (researchEnabled !== undefined) await opts.serverSettings.setResearchEnabled(researchEnabled);
 
     // Return updated values
     const updatedStrategy = await opts.serverSettings.getTavilyKeySelectionStrategy();
@@ -244,12 +216,12 @@ export function registerAdminRoutes(
 
   app.post(p('/keys'), requireAdmin, asyncHandler(async (req, res) => {
     const { label, apiKey } = req.body ?? {};
-    if (typeof label !== 'string' || typeof apiKey !== 'string' || !label || !apiKey) {
+    if (typeof label !== 'string' || typeof apiKey !== 'string' || !label.trim() || !apiKey.trim()) {
       res.status(400).json({ error: 'label and apiKey are required' });
       return;
     }
     const keyEncrypted = encryptAes256Gcm(apiKey, encryptionKey);
-    const keyMasked = maskTavilyApiKey(apiKey);
+    const keyMasked = maskKey(apiKey, 'tvly-');
     const created = await prisma.tavilyKey.create({ data: { label, keyEncrypted: Uint8Array.from(keyEncrypted), keyMasked } });
     await prisma.auditLog.create({ data: { eventType: 'key.create', outcome: 'success', detailsJson: { label } } });
     res.json({ id: created.id });
@@ -257,7 +229,7 @@ export function registerAdminRoutes(
 
   app.patch(p('/keys/:id'), requireAdmin, asyncHandler(async (req, res) => {
     const { status } = req.body ?? {};
-    if (status && !['active', 'disabled', 'cooldown', 'invalid'].includes(status)) {
+    if (!['active', 'disabled', 'cooldown', 'invalid'].includes(status)) {
       res.status(400).json({ error: 'invalid status' });
       return;
     }
@@ -364,7 +336,7 @@ export function registerAdminRoutes(
           detailsJson: { error: msg }
         }
       }).catch(() => {});
-      res.status(500).json({ error: 'Failed to refresh credits', details: msg });
+      res.status(500).json({ error: 'Failed to refresh credits' });
     } finally {
       await releaseCreditsRefreshLock(prisma, req.params.id, lockId).catch(() => {});
     }
@@ -457,7 +429,7 @@ export function registerAdminRoutes(
           detailsJson: { error: err instanceof Error ? err.message : String(err) }
         }
       }).catch(() => {});
-      res.status(500).json({ error: 'Failed to sync credits', details: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: 'Failed to sync credits' });
     }
   }));
 
@@ -586,12 +558,12 @@ export function registerAdminRoutes(
 
   app.post(p('/brave-keys'), requireAdmin, asyncHandler(async (req, res) => {
     const { label, apiKey } = req.body ?? {};
-    if (typeof label !== 'string' || typeof apiKey !== 'string' || !label || !apiKey) {
+    if (typeof label !== 'string' || typeof apiKey !== 'string' || !label.trim() || !apiKey.trim()) {
       res.status(400).json({ error: 'label and apiKey are required' });
       return;
     }
     const keyEncrypted = encryptAes256Gcm(apiKey, encryptionKey);
-    const keyMasked = maskBraveApiKey(apiKey);
+    const keyMasked = maskKey(apiKey, 'BSA');
     const created = await prisma.braveKey.create({ data: { label, keyEncrypted: Uint8Array.from(keyEncrypted), keyMasked } });
     await prisma.auditLog.create({ data: { eventType: 'brave_key.create', outcome: 'success', detailsJson: { label } } });
     res.json({ id: created.id });
@@ -599,7 +571,7 @@ export function registerAdminRoutes(
 
   app.patch(p('/brave-keys/:id'), requireAdmin, asyncHandler(async (req, res) => {
     const { status } = req.body ?? {};
-    if (status && !['active', 'disabled', 'invalid'].includes(status)) {
+    if (!['active', 'disabled', 'invalid'].includes(status)) {
       res.status(400).json({ error: 'invalid status' });
       return;
     }
@@ -630,11 +602,19 @@ export function registerAdminRoutes(
   }));
 
   app.get(p('/tokens'), requireAdmin, asyncHandler(async (req, res) => {
-    const tokens = await prisma.clientToken.findMany({ orderBy: { createdAt: 'desc' } });
+    const tokens = await prisma.clientToken.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, tokenPrefix: true, description: true, allowedTools: true, rateLimit: true,
+        revokedAt: true, expiresAt: true, createdAt: true
+      }
+    });
     res.json(
       tokens.map((t) => ({
         id: t.id,
         tokenPrefix: t.tokenPrefix,
+        allowedTools: storedTools(t.allowedTools),
+        rateLimit: t.rateLimit == null ? null : { requestsPerMinute: t.rateLimit },
         description: t.description,
         revokedAt: t.revokedAt,
         expiresAt: t.expiresAt,
@@ -644,37 +624,23 @@ export function registerAdminRoutes(
   }));
 
   app.post(p('/tokens'), requireAdmin, asyncHandler(async (req, res) => {
-    const { description, expiresInSeconds, allowedTools, rateLimit } = req.body ?? {};
+    const parsed = parseTokenRequest(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
     const prefix = `mcp_${randomBytes(6).toString('hex')}`;
     const secret = randomBytes(24).toString('hex');
     const token = `${prefix}.${secret}`;
-
-    const expiresAt =
-      typeof expiresInSeconds === 'number' && Number.isFinite(expiresInSeconds) && expiresInSeconds > 0
-        ? new Date(Date.now() + expiresInSeconds * 1000)
-        : null;
-
-    // Phase 3.4: Validate allowedTools if provided
-    const allowedToolsValue = Array.isArray(allowedTools) && allowedTools.length > 0
-      ? allowedTools
-      : undefined;
-
-    // Phase 3.5: Validate rateLimit if provided
-    const rateLimitValue = typeof rateLimit === 'number' && Number.isFinite(rateLimit) && rateLimit > 0
-      ? Math.floor(rateLimit)
-      : undefined;
 
     const tokenEncrypted = encryptAes256Gcm(token, encryptionKey);
 
     const created = await prisma.clientToken.create({
       data: {
-        description: typeof description === 'string' ? description : null,
+        ...parsed.data,
         tokenPrefix: prefix,
         tokenHash: Uint8Array.from(sha256Bytes(secret)),
-        tokenEncrypted: Uint8Array.from(tokenEncrypted),
-        expiresAt,
-        allowedTools: allowedToolsValue,
-        rateLimit: rateLimitValue
+        tokenEncrypted: Uint8Array.from(tokenEncrypted)
       }
     });
 
@@ -682,6 +648,7 @@ export function registerAdminRoutes(
       data: { eventType: 'token.create', outcome: 'success', resourceType: 'client_token', resourceId: created.id }
     });
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ id: created.id, token });
   }));
 
@@ -1017,12 +984,12 @@ export function registerAdminRoutes(
   // ==================== Keys Import/Export ====================
 
   const exportLimiter = new FixedWindowRateLimiter({
-    maxPerWindow: Number(process.env.ADMIN_KEYS_EXPORT_RATE_LIMIT_PER_MINUTE ?? '2'),
+    maxPerWindow: configuredLimit(process.env.ADMIN_KEYS_EXPORT_RATE_LIMIT_PER_MINUTE, 2),
     windowMs: 60_000
   });
 
   const importLimiter = new FixedWindowRateLimiter({
-    maxPerWindow: Number(process.env.ADMIN_KEYS_IMPORT_RATE_LIMIT_PER_MINUTE ?? '2'),
+    maxPerWindow: configuredLimit(process.env.ADMIN_KEYS_IMPORT_RATE_LIMIT_PER_MINUTE, 2),
     windowMs: 60_000
   });
 
@@ -1111,7 +1078,7 @@ export function registerAdminRoutes(
   }
 
   app.get(p('/keys/export'), requireAdmin, asyncHandler(async (req, res) => {
-    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ?? req.socket.remoteAddress ?? null;
+    const ip = req.ip ?? null;
     const userAgent = req.headers['user-agent'] ?? null;
 
     // Rate limiting
@@ -1158,12 +1125,12 @@ export function registerAdminRoutes(
               updatedAt: k.updatedAt.toISOString()
             }
           ];
-        } catch (err) {
+        } catch {
           decryptErrors.push({
             provider: 'tavily',
             id: k.id,
             label: k.label,
-            error: err instanceof Error ? err.message : String(err)
+            error: 'Unable to decrypt key'
           });
           return [];
         }
@@ -1185,12 +1152,12 @@ export function registerAdminRoutes(
               updatedAt: k.updatedAt.toISOString()
             }
           ];
-        } catch (err) {
+        } catch {
           decryptErrors.push({
             provider: 'brave',
             id: k.id,
             label: k.label,
-            error: err instanceof Error ? err.message : String(err)
+            error: 'Unable to decrypt key'
           });
           return [];
         }
@@ -1236,7 +1203,7 @@ export function registerAdminRoutes(
   }));
 
   app.post(p('/keys/import'), requireAdmin, asyncHandler(async (req, res) => {
-    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ?? req.socket.remoteAddress ?? null;
+    const ip = req.ip ?? null;
     const userAgent = req.headers['user-agent'] ?? null;
 
     // Rate limiting
@@ -1310,8 +1277,8 @@ export function registerAdminRoutes(
     // Import Tavily keys
     for (let i = 0; i < tavilyItems.length; i++) {
       const item = tavilyItems[i];
-      if (typeof item.label !== 'string' || !item.label.trim()) {
-        errors.push({ provider: 'tavily', index: i, label: item.label ?? '', error: 'label is required' });
+      if (typeof item?.label !== 'string' || !item.label.trim()) {
+        errors.push({ provider: 'tavily', index: i, label: '', error: 'label is required' });
         summary.tavily.failed++;
         continue;
       }
@@ -1321,7 +1288,6 @@ export function registerAdminRoutes(
         continue;
       }
 
-      // 艹，检查这个 API key 是不是已经存在了
       if (existingTavilyApiKeys.has(item.apiKey)) {
         summary.tavily.skipped++;
         skipped.push({ provider: 'tavily', label: item.label, reason: 'API key already exists' });
@@ -1330,7 +1296,7 @@ export function registerAdminRoutes(
 
       try {
         const keyEncrypted = encryptAes256Gcm(item.apiKey, encryptionKey);
-        const keyMasked = maskTavilyApiKey(item.apiKey);
+        const keyMasked = maskKey(item.apiKey, 'tvly-');
         const status = ['active', 'disabled', 'cooldown', 'invalid'].includes(item.status) ? item.status : 'active';
         const cooldownUntil = item.status === 'cooldown' && item.cooldownUntil ? new Date(item.cooldownUntil) : null;
 
@@ -1350,17 +1316,17 @@ export function registerAdminRoutes(
           summary.tavily.renamed++;
           renamed.push({ provider: 'tavily', from: result.renamedFrom, to: result.labelUsed });
         }
-      } catch (err: any) {
+      } catch {
         summary.tavily.failed++;
-        errors.push({ provider: 'tavily', index: i, label: item.label, error: err instanceof Error ? err.message : String(err) });
+        errors.push({ provider: 'tavily', index: i, label: item.label, error: 'Key import failed' });
       }
     }
 
     // Import Brave keys
     for (let i = 0; i < braveItems.length; i++) {
       const item = braveItems[i];
-      if (typeof item.label !== 'string' || !item.label.trim()) {
-        errors.push({ provider: 'brave', index: i, label: item.label ?? '', error: 'label is required' });
+      if (typeof item?.label !== 'string' || !item.label.trim()) {
+        errors.push({ provider: 'brave', index: i, label: '', error: 'label is required' });
         summary.brave.failed++;
         continue;
       }
@@ -1370,7 +1336,6 @@ export function registerAdminRoutes(
         continue;
       }
 
-      // 艹，检查这个 API key 是不是已经存在了
       if (existingBraveApiKeys.has(item.apiKey)) {
         summary.brave.skipped++;
         skipped.push({ provider: 'brave', label: item.label, reason: 'API key already exists' });
@@ -1379,7 +1344,7 @@ export function registerAdminRoutes(
 
       try {
         const keyEncrypted = encryptAes256Gcm(item.apiKey, encryptionKey);
-        const keyMasked = maskBraveApiKey(item.apiKey);
+        const keyMasked = maskKey(item.apiKey, 'BSA');
         const status = ['active', 'disabled', 'invalid'].includes(item.status) ? item.status : 'active';
 
         const result = await createBraveKeyWithAutoRename({
@@ -1397,9 +1362,9 @@ export function registerAdminRoutes(
           summary.brave.renamed++;
           renamed.push({ provider: 'brave', from: result.renamedFrom, to: result.labelUsed });
         }
-      } catch (err: any) {
+      } catch {
         summary.brave.failed++;
-        errors.push({ provider: 'brave', index: i, label: item.label, error: err instanceof Error ? err.message : String(err) });
+        errors.push({ provider: 'brave', index: i, label: item.label, error: 'Key import failed' });
       }
     }
 

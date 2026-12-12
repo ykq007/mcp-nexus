@@ -82,6 +82,13 @@ curl -X POST https://your-worker.workers.dev/admin/api/tokens \
 
 Save the returned `token` securely. Admins can re-reveal newly created tokens later via `GET /admin/api/tokens/:id/reveal`.
 
+### Token and tool policy
+
+- Omit `allowedTools` (or use `null`) for all enabled tools. An explicit `[]` grants none. Malformed stored scopes deny access instead of silently widening it. Discovery and execution use the same scope.
+- The Worker accepts a positive integer `rateLimit` or `{"requestsPerMinute": 30}`, plus either `expiresInSeconds` or `expiresAt`. Invalid restrictions return HTTP 400. Existing tokens retain their stored values; review tokens created before this change if you selected expiry or a custom rate in the console.
+- `PATCH /admin/api/server-info` applies the live search mode, Tavily selection strategy and research switch. `TAVILY_RESEARCH_ENABLED=false` disables research even if the stored setting is enabled.
+- The optional `TAVILY_USAGE_HASH_SECRET` and `BRAVE_USAGE_HASH_SECRET` bindings select HMAC-SHA256 for new usage hashes. Existing hashes are not rewritten. Provider errors never include the upstream response body.
+
 ## MCP Client Configuration
 
 ### Claude Desktop / Cline
@@ -149,24 +156,24 @@ npm run dev
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                  Cloudflare Workers                      │
+│                  Cloudflare Workers                     │
 ├─────────────────────────────────────────────────────────┤
 │  Hono Router                                            │
-│  ├── /mcp (MCP JSON-RPC)                               │
-│  ├── /admin/api/* (Admin API)                          │
-│  └── /health                                           │
+│  ├── /mcp (MCP JSON-RPC)                                │
+│  ├── /admin/api/* (Admin API)                           │
+│  └── /health                                            │
 ├─────────────────────────────────────────────────────────┤
 │  Services                                               │
-│  ├── Key Pool (rotation, cooldown)                     │
-│  ├── Tavily Client                                     │
-│  └── Brave Client                                      │
+│  ├── Key Pool (atomic selection, cooldown)              │
+│  ├── Tavily Client                                      │
+│  └── Brave Client                                       │
 ├─────────────────────────────────────────────────────────┤
-│  D1 Database                                           │
-│  ├── tavily_keys (encrypted)                           │
-│  ├── brave_keys (encrypted)                            │
-│  ├── client_tokens (hashed)                            │
-│  ├── server_settings                                   │
-│  └── usage_logs                                        │
+│  D1 Database                                            │
+│  ├── TavilyKey (encrypted)                              │
+│  ├── BraveKey (encrypted)                               │
+│  ├── ClientToken (hash, encrypted copy)                 │
+│  ├── ServerSetting                                      │
+│  └── TavilyToolUsage / BraveToolUsage                   │
 └─────────────────────────────────────────────────────────┘
 ```
 

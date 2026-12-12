@@ -32,6 +32,13 @@ export interface TavilyKey {
   updatedAt: string;
 }
 
+// SQL identifiers come exclusively from this list, never from a request body.
+const tavilyUpdates = [
+  'label', 'status', 'cooldownUntil', 'creditsCheckedAt', 'creditsRemaining',
+  'creditsKeyUsage', 'creditsKeyLimit', 'creditsKeyRemaining', 'creditsAccountPlanUsage',
+  'creditsAccountPlanLimit', 'creditsAccountPaygoUsage', 'creditsAccountPaygoLimit', 'creditsAccountRemaining',
+] as const satisfies readonly (keyof TavilyKey)[];
+
 export interface BraveKey {
   id: string;
   label: string;
@@ -65,7 +72,7 @@ interface ServerSetting {
   updatedAt: string;
 }
 
-interface TavilyToolUsage {
+interface CombinedUsageLog {
   id: string;
   timestamp: string;
   toolName: string;
@@ -79,23 +86,6 @@ interface TavilyToolUsage {
   argsJson: string;
   errorMessage: string | null;
 }
-
-interface BraveToolUsage {
-  id: string;
-  timestamp: string;
-  toolName: string;
-  outcome: string;
-  latencyMs: number | null;
-  clientTokenId: string;
-  clientTokenPrefix: string | null;
-  upstreamKeyId: string | null;
-  queryHash: string | null;
-  queryPreview: string | null;
-  argsJson: string;
-  errorMessage: string | null;
-}
-
-type CombinedUsageLog = TavilyToolUsage | BraveToolUsage;
 
 interface UsageQueryFilters {
   toolName?: string;
@@ -156,16 +146,20 @@ export class D1Client {
     return result;
   }
 
-  async getActiveTavilyKey(): Promise<TavilyKey | null> {
+  // Reserve a key atomically: separate SELECT/UPDATE calls can hand concurrent
+  // requests the same least-recently-used key. Never revive disabled keys.
+  async takeTavilyKey(strategy: 'round_robin' | 'random') {
     const now = new Date().toISOString();
-    const result = await this.db.prepare(`
-      SELECT * FROM TavilyKey
-      WHERE status = 'active'
-        AND (cooldownUntil IS NULL OR cooldownUntil <= ?)
-      ORDER BY lastUsedAt ASC NULLS FIRST
-      LIMIT 1
-    `).bind(now).first<TavilyKey>();
-    return result;
+    const order = strategy === 'random' ? 'random()' : 'lastUsedAt ASC NULLS FIRST, id ASC';
+    return this.db.prepare(`
+      UPDATE TavilyKey SET status = 'active', cooldownUntil = NULL, lastUsedAt = ?, updatedAt = ?
+      WHERE id = (
+        SELECT id FROM TavilyKey
+        WHERE (status = 'active' AND (cooldownUntil IS NULL OR cooldownUntil <= ?))
+           OR (status = 'cooldown' AND cooldownUntil IS NOT NULL AND cooldownUntil <= ?)
+        ORDER BY ${order} LIMIT 1
+      ) RETURNING id, keyEncrypted
+    `).bind(now, now, now, now).first<Pick<TavilyKey, 'id' | 'keyEncrypted'>>();
   }
 
   async createTavilyKey(data: {
@@ -186,86 +180,20 @@ export class D1Client {
     `).bind(data.id, data.label, data.keyEncrypted, data.keyMasked, status, cooldownUntil, now, now).run();
   }
 
-  async updateTavilyKey(id: string, data: Partial<TavilyKey>): Promise<void> {
-    const updates: string[] = [];
-    const values: unknown[] = [];
-
-    if (data.label !== undefined) {
-      updates.push('label = ?');
-      values.push(data.label);
-    }
-    if (data.status !== undefined) {
-      updates.push('status = ?');
-      values.push(data.status);
-    }
-    if (data.lastUsedAt !== undefined) {
-      updates.push('lastUsedAt = ?');
-      values.push(data.lastUsedAt);
-    }
-    if (data.cooldownUntil !== undefined) {
-      updates.push('cooldownUntil = ?');
-      values.push(data.cooldownUntil);
-    }
-    if (data.creditsCheckedAt !== undefined) {
-      updates.push('creditsCheckedAt = ?');
-      values.push(data.creditsCheckedAt);
-    }
-    if (data.creditsExpiresAt !== undefined) {
-      updates.push('creditsExpiresAt = ?');
-      values.push(data.creditsExpiresAt);
-    }
-    if (data.creditsRemaining !== undefined) {
-      updates.push('creditsRemaining = ?');
-      values.push(data.creditsRemaining);
-    }
-    if (data.creditsKeyUsage !== undefined) {
-      updates.push('creditsKeyUsage = ?');
-      values.push(data.creditsKeyUsage);
-    }
-    if (data.creditsKeyLimit !== undefined) {
-      updates.push('creditsKeyLimit = ?');
-      values.push(data.creditsKeyLimit);
-    }
-    if (data.creditsKeyRemaining !== undefined) {
-      updates.push('creditsKeyRemaining = ?');
-      values.push(data.creditsKeyRemaining);
-    }
-    if (data.creditsAccountPlanUsage !== undefined) {
-      updates.push('creditsAccountPlanUsage = ?');
-      values.push(data.creditsAccountPlanUsage);
-    }
-    if (data.creditsAccountPlanLimit !== undefined) {
-      updates.push('creditsAccountPlanLimit = ?');
-      values.push(data.creditsAccountPlanLimit);
-    }
-    if (data.creditsAccountPaygoUsage !== undefined) {
-      updates.push('creditsAccountPaygoUsage = ?');
-      values.push(data.creditsAccountPaygoUsage);
-    }
-    if (data.creditsAccountPaygoLimit !== undefined) {
-      updates.push('creditsAccountPaygoLimit = ?');
-      values.push(data.creditsAccountPaygoLimit);
-    }
-    if (data.creditsAccountRemaining !== undefined) {
-      updates.push('creditsAccountRemaining = ?');
-      values.push(data.creditsAccountRemaining);
-    }
-    if (data.creditsRefreshLockUntil !== undefined) {
-      updates.push('creditsRefreshLockUntil = ?');
-      values.push(data.creditsRefreshLockUntil);
-    }
-    if (data.creditsRefreshLockId !== undefined) {
-      updates.push('creditsRefreshLockId = ?');
-      values.push(data.creditsRefreshLockId);
-    }
-
-    updates.push('updatedAt = ?');
-    values.push(new Date().toISOString());
-    values.push(id);
-
+  async updateTavilyKey(
+    id: string,
+    data: Partial<Pick<TavilyKey, typeof tavilyUpdates[number]>>,
+    onlyIfActive = false,
+  ): Promise<void> {
+    const fields = tavilyUpdates.filter(field => data[field] !== undefined);
+    if (!fields.length) return;
+    const updates = fields.map(field => `${field} = ?`);
+    const values = fields.map(field => data[field]);
+    // A late provider failure must not undo a concurrent manual disable.
+    const guard = onlyIfActive ? "AND status = 'active'" : '';
     await this.db.prepare(`
-      UPDATE TavilyKey SET ${updates.join(', ')} WHERE id = ?
-    `).bind(...values).run();
+      UPDATE TavilyKey SET ${updates.join(', ')}, updatedAt = ? WHERE id = ? ${guard}
+    `).bind(...values, new Date().toISOString(), id).run();
   }
 
   async tryAcquireTavilyCreditsRefreshLock(id: string, lockMs: number): Promise<string | null> {
@@ -274,18 +202,14 @@ export class D1Client {
     const lockUntilIso = new Date(now.getTime() + Math.max(1, lockMs)).toISOString();
     const lockId = generateId();
 
-    await this.db.prepare(`
+    const lock = await this.db.prepare(`
       UPDATE TavilyKey
       SET creditsRefreshLockUntil = ?, creditsRefreshLockId = ?, updatedAt = ?
       WHERE id = ?
         AND (creditsRefreshLockUntil IS NULL OR creditsRefreshLockUntil < ?)
-    `).bind(lockUntilIso, lockId, nowIso, id, nowIso).run();
-
-    const current = await this.db.prepare(`
-      SELECT creditsRefreshLockId FROM TavilyKey WHERE id = ?
-    `).bind(id).first<{ creditsRefreshLockId: string | null }>();
-
-    return current?.creditsRefreshLockId === lockId ? lockId : null;
+      RETURNING creditsRefreshLockId
+    `).bind(lockUntilIso, lockId, nowIso, id, nowIso).first<{ creditsRefreshLockId: string }>();
+    return lock?.creditsRefreshLockId ?? null;
   }
 
   async releaseTavilyCreditsRefreshLock(id: string, lockId: string): Promise<void> {
@@ -313,14 +237,15 @@ export class D1Client {
     return result.results;
   }
 
-  async getActiveBraveKey(): Promise<BraveKey | null> {
-    const result = await this.db.prepare(`
-      SELECT * FROM BraveKey
-      WHERE status = 'active'
-      ORDER BY lastUsedAt ASC NULLS FIRST
-      LIMIT 1
-    `).first<BraveKey>();
-    return result;
+  async takeBraveKey() {
+    const now = new Date().toISOString();
+    return this.db.prepare(`
+      UPDATE BraveKey SET lastUsedAt = ?, updatedAt = ?
+      WHERE id = (
+        SELECT id FROM BraveKey WHERE status = 'active'
+        ORDER BY lastUsedAt ASC NULLS FIRST, id ASC LIMIT 1
+      ) RETURNING id, keyEncrypted
+    `).bind(now, now).first<Pick<BraveKey, 'id' | 'keyEncrypted'>>();
   }
 
   async getBraveKeyById(id: string): Promise<BraveKey | null> {
@@ -346,26 +271,11 @@ export class D1Client {
     `).bind(data.id, data.label, data.keyEncrypted, data.keyMasked, status, now, now).run();
   }
 
-  async updateBraveKey(id: string, data: Partial<BraveKey>): Promise<void> {
-    const updates: string[] = [];
-    const values: unknown[] = [];
-
-    if (data.status !== undefined) {
-      updates.push('status = ?');
-      values.push(data.status);
-    }
-    if (data.lastUsedAt !== undefined) {
-      updates.push('lastUsedAt = ?');
-      values.push(data.lastUsedAt);
-    }
-
-    updates.push('updatedAt = ?');
-    values.push(new Date().toISOString());
-    values.push(id);
-
+  async updateBraveKey(id: string, data: Pick<BraveKey, 'status'>, onlyIfActive = false): Promise<void> {
+    const guard = onlyIfActive ? "AND status = 'active'" : '';
     await this.db.prepare(`
-      UPDATE BraveKey SET ${updates.join(', ')} WHERE id = ?
-    `).bind(...values).run();
+      UPDATE BraveKey SET status = ?, updatedAt = ? WHERE id = ? ${guard}
+    `).bind(data.status, new Date().toISOString(), id).run();
   }
 
   async deleteBraveKey(id: string): Promise<void> {
@@ -374,14 +284,13 @@ export class D1Client {
 
   // ============ Client Tokens ============
 
-  async getClientTokens(): Promise<ClientToken[]> {
+  async getClientTokens() {
     const result = await this.db.prepare(`
-      SELECT id, description, tokenPrefix, tokenHash, scopesJson,
-             allowedTools, rateLimit, tokenEncrypted,
+      SELECT id, description, tokenPrefix, scopesJson, allowedTools, rateLimit,
              expiresAt, revokedAt, createdAt
       FROM ClientToken
       ORDER BY createdAt DESC
-    `).all<ClientToken>();
+    `).all<Omit<ClientToken, 'tokenHash' | 'tokenEncrypted'>>();
     return result.results;
   }
 
@@ -392,10 +301,13 @@ export class D1Client {
     return result;
   }
 
-  async getClientTokenByPrefix(prefix: string): Promise<ClientToken | null> {
+  async getClientTokenByPrefix(prefix: string) {
     const result = await this.db.prepare(`
-      SELECT * FROM ClientToken WHERE tokenPrefix = ?
-    `).bind(prefix).first<ClientToken>();
+      SELECT id, tokenPrefix, tokenHash, allowedTools, rateLimit, expiresAt, revokedAt
+      FROM ClientToken WHERE tokenPrefix = ?
+    `).bind(prefix).first<Pick<ClientToken,
+      'id' | 'tokenPrefix' | 'tokenHash' | 'allowedTools' | 'rateLimit' | 'expiresAt' | 'revokedAt'
+    >>();
     return result;
   }
 
@@ -419,8 +331,8 @@ export class D1Client {
       data.tokenPrefix,
       data.tokenHash,
       data.tokenEncrypted ?? null,
-      data.allowedTools || null,
-      data.rateLimit || null,
+      data.allowedTools ?? null,
+      data.rateLimit ?? null,
       data.expiresAt || null,
       now
     ).run();
@@ -442,45 +354,23 @@ export class D1Client {
     return result.results;
   }
 
-  async upsertServerSetting(key: string, value: string): Promise<void> {
+  async saveSettings(updates: [string, string][]): Promise<void> {
+    if (!updates.length) return;
     const now = new Date().toISOString();
-    await this.db.prepare(`
+    const statement = this.db.prepare(`
       INSERT INTO ServerSetting (key, value, createdAt, updatedAt)
       VALUES (?, ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = ?, updatedAt = ?
-    `).bind(key, value, now, now, value, now).run();
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+    `);
+    await this.db.batch(updates.map(([key, value]) => statement.bind(key, value, now, now)));
   }
 
   // ============ Usage Logs ============
 
-  async getTavilyUsageLogs(limit = 100, offset = 0): Promise<TavilyToolUsage[]> {
-    const result = await this.db.prepare(`
-      SELECT id, timestamp, toolName, outcome, latencyMs,
-             clientTokenId, clientTokenPrefix, upstreamKeyId,
-             queryHash, queryPreview, argsJson, errorMessage
-      FROM TavilyToolUsage
-      ORDER BY timestamp DESC
-      LIMIT ? OFFSET ?
-    `).bind(limit, offset).all<TavilyToolUsage>();
-    return result.results;
-  }
-
-  async insertTavilyUsageLog(data: {
-    id: string;
-    timestamp: string;
-    toolName: string;
-    outcome: string;
-    latencyMs: number | null;
-    clientTokenId: string;
-    clientTokenPrefix: string | null;
-    upstreamKeyId: string | null;
-    queryHash: string | null;
-    queryPreview: string | null;
-    argsJson: string;
-    errorMessage: string | null;
-  }): Promise<void> {
+  async insertUsageLog(provider: 'brave' | 'tavily', data: CombinedUsageLog): Promise<void> {
+    const table = provider === 'tavily' ? 'TavilyToolUsage' : 'BraveToolUsage';
     await this.db.prepare(`
-      INSERT INTO TavilyToolUsage (id, timestamp, toolName, outcome, latencyMs,
+      INSERT INTO ${table} (id, timestamp, toolName, outcome, latencyMs,
         clientTokenId, clientTokenPrefix, upstreamKeyId,
         queryHash, queryPreview, argsJson, errorMessage)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -489,44 +379,6 @@ export class D1Client {
       data.clientTokenId, data.clientTokenPrefix, data.upstreamKeyId,
       data.queryHash, data.queryPreview, data.argsJson, data.errorMessage
     ).run();
-  }
-
-  async insertBraveUsageLog(data: {
-    id: string;
-    timestamp: string;
-    toolName: string;
-    outcome: string;
-    latencyMs: number | null;
-    clientTokenId: string;
-    clientTokenPrefix: string | null;
-    upstreamKeyId: string | null;
-    queryHash: string | null;
-    queryPreview: string | null;
-    argsJson: string;
-    errorMessage: string | null;
-  }): Promise<void> {
-    await this.db.prepare(`
-      INSERT INTO BraveToolUsage (id, timestamp, toolName, outcome, latencyMs,
-        clientTokenId, clientTokenPrefix, upstreamKeyId,
-        queryHash, queryPreview, argsJson, errorMessage)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(
-      data.id, data.timestamp, data.toolName, data.outcome, data.latencyMs,
-      data.clientTokenId, data.clientTokenPrefix, data.upstreamKeyId,
-      data.queryHash, data.queryPreview, data.argsJson, data.errorMessage
-    ).run();
-  }
-
-  async getBraveUsageLogs(limit = 100, offset = 0): Promise<BraveToolUsage[]> {
-    const result = await this.db.prepare(`
-      SELECT id, timestamp, toolName, outcome, latencyMs,
-             clientTokenId, clientTokenPrefix, upstreamKeyId,
-             queryHash, queryPreview, argsJson, errorMessage
-      FROM BraveToolUsage
-      ORDER BY timestamp DESC
-      LIMIT ? OFFSET ?
-    `).bind(limit, offset).all<BraveToolUsage>();
-    return result.results;
   }
 
   private buildUsageWhere(filters: UsageQueryFilters): { clause: string; params: unknown[] } {

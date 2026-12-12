@@ -34,11 +34,3 @@ export interface Env {
   ENVIRONMENT?: string;
   ADMIN_UI_URL?: string; // If set, its origin is allowed for cross-origin Admin API calls (CORS)
 }
-
-declare module 'hono' {
-  interface ContextVariableMap {
-    // Add custom context variables here
-    clientTokenId?: string;
-    clientTokenPrefix?: string;
-  }
-}

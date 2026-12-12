@@ -13,8 +13,13 @@ export function parseUsageLogMode(raw: string | undefined): UsageLogMode {
   return 'preview';
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+async function sha256Hex(input: string, secret?: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(input);
+  const key = secret ? await crypto.subtle.importKey(
+    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  ) : null;
+  const buf = key ? await crypto.subtle.sign('HMAC', key, data) : await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -43,20 +48,21 @@ function redactCommonSecrets(text: string): string {
   s = s.replace(/\bmcp_[A-Za-z0-9]+\.[A-Za-z0-9]+\b/g, 'mcp_<redacted>');
 
   // URL query param redaction for common sensitive keys
-  s = s.replace(/([?&](?:token|access_token|auth|apikey|api_key|key|password)=)[^&\s]+/gi, '$1<redacted>');
-  s = s.replace(/((?:^|[\s?&])(?:token|access_token|auth|apikey|api_key|key|password)=)[^\s&]+/gi, '$1<redacted>');
+  s = s.replace(/([?&](?:token|access_token|auth|tavilyApiKey|apikey|api_key|key|password)=)[^&\s]+/gi, '$1<redacted>');
+  s = s.replace(/((?:^|[\s?&])(?:token|access_token|auth|tavilyApiKey|apikey|api_key|key|password)=)[^\s&]+/gi, '$1<redacted>');
 
   return s;
 }
 
 export async function buildQueryMetadata(
   query: string | undefined,
-  mode: UsageLogMode
+  mode: UsageLogMode,
+  secret?: string,
 ): Promise<{ queryHash?: string; queryPreview?: string }> {
   if (!query) return {};
   if (mode === 'none') return {};
 
-  const queryHash = await sha256Hex(query);
+  const queryHash = await sha256Hex(query, secret);
   if (mode === 'hash') return { queryHash };
 
   const redacted = redactCommonSecrets(query);

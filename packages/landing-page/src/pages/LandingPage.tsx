@@ -4,18 +4,9 @@ import { Hero } from '../components/Hero';
 import { Features } from '../components/Features';
 import { Footer } from '../components/Footer';
 import { AdminLoginModal } from '../components/AdminLoginModal';
-import {
-  ADMIN_LOCAL_TOKEN_KEY,
-  ADMIN_SESSION_TOKEN_KEY,
-  loadAdminToken,
-  persistAdminToken,
-  persistRememberAdminTokenPreference
-} from '../lib/adminAuth';
-import {
-  buildAdminDashboardUrl,
-  sanitizeAdminNext,
-  shouldAutoOpenLoginModal
-} from '../lib/adminRouting';
+import { isAdminTokenChange, loadAdminToken, persistAdminToken, sanitizeNext } from '@mcp-nexus/admin-ui/browser';
+import { persistRememberAdminTokenPreference } from '../lib/adminAuth';
+import { buildAdminDashboardUrl, shouldAutoOpenLoginModal } from '../lib/adminRouting';
 import '../styles/landing.css';
 import '../styles/network-ledger.css';
 
@@ -62,7 +53,7 @@ function getInitialState(): { requestedNext: string; shouldOpenLoginModal: boole
   }
   const params = new URLSearchParams(window.location.search);
   return {
-    requestedNext: sanitizeAdminNext(params.get('next')),
+    requestedNext: sanitizeNext(params.get('next')),
     shouldOpenLoginModal: shouldAutoOpenLoginModal(params)
   };
 }
@@ -93,11 +84,7 @@ export function LandingPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStorage = (event: StorageEvent) => {
-      if (!event.key) return;
-      if (
-        event.key !== ADMIN_SESSION_TOKEN_KEY &&
-        event.key !== ADMIN_LOCAL_TOKEN_KEY
-      ) return;
+      if (!isAdminTokenChange(event.key)) return;
       setSignedIn(loadAdminToken().trim().length > 0);
     };
     window.addEventListener('storage', onStorage);
@@ -107,7 +94,7 @@ export function LandingPage() {
   // Open dashboard (navigate if signed in, else show login modal)
   const openDashboard = useCallback(
     (next?: string) => {
-      const safeNext = sanitizeAdminNext(next ?? requestedNext);
+      const safeNext = sanitizeNext(next ?? requestedNext);
       setRequestedNext(safeNext);
       if (signedIn) {
         window.location.assign(buildAdminDashboardUrl(safeNext));
@@ -121,9 +108,12 @@ export function LandingPage() {
   // Login success: persist token + navigate
   const handleLoginSuccess = useCallback(
     (opts: { adminToken: string; remember: boolean }) => {
-      persistAdminToken(opts.adminToken, opts.remember);
+      if (!persistAdminToken(opts.adminToken, opts.remember)) {
+        throw new Error('Unable to save the sign-in token. Allow browser storage and try again.');
+      }
       persistRememberAdminTokenPreference(opts.remember);
-      setSignedIn(true);
+      // This navigation owns the handoff. Updating signedIn here would also
+      // trigger the auto-open effect and race assign() with a second replace().
       setLoginModalOpen(false);
       window.location.assign(buildAdminDashboardUrl(requestedNext));
     },

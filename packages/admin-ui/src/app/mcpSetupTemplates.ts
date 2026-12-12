@@ -1,3 +1,5 @@
+import { normalizeBaseUrl } from '../browser/adminHttp';
+
 type McpSetupContext = {
   apiBaseUrl: string;
   origin: string;
@@ -13,13 +15,11 @@ type McpSetupTarget = {
 };
 
 export function resolveMcpUrl(ctx: Pick<McpSetupContext, 'apiBaseUrl' | 'origin'>): string {
-  const base = ctx.apiBaseUrl.trim() ? ctx.apiBaseUrl.trim().replace(/\/+$/, '') : ctx.origin.trim().replace(/\/+$/, '');
-  return base ? `${base}/mcp` : '/mcp';
+  return `${resolveMcpBaseUrl(ctx)}/mcp`;
 }
 
 export function resolveMcpBaseUrl(ctx: Pick<McpSetupContext, 'apiBaseUrl' | 'origin'>): string {
-  const base = ctx.apiBaseUrl.trim() ? ctx.apiBaseUrl.trim().replace(/\/+$/, '') : ctx.origin.trim().replace(/\/+$/, '');
-  return base || '';
+  return normalizeBaseUrl(ctx.apiBaseUrl.trim() || ctx.origin);
 }
 
 function tokenOrPlaceholder(token: string): string {

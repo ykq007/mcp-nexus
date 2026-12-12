@@ -59,7 +59,7 @@ describe('creditAwareOperations', () => {
 
       const result = await keyPool.preflightCreditsCheck('crawl', { limit: 50 });
 
-      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('Expected insufficient credits');
       expect(result.status).toBe(429);
       expect(result.error).toContain('Insufficient credits for crawl');
       expect(result.error).toContain('requires 17.5');
@@ -160,7 +160,7 @@ describe('creditAwareOperations', () => {
       const keys: Partial<TavilyKey>[] = [
         {
           id: 'key_1',
-          keyEncrypted: encryptAes256Gcm('tvly-test1', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test1', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 5, // Insufficient for crawl
@@ -173,7 +173,7 @@ describe('creditAwareOperations', () => {
         },
         {
           id: 'key_2',
-          keyEncrypted: encryptAes256Gcm('tvly-test2', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test2', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 50, // Sufficient for crawl
@@ -204,7 +204,7 @@ describe('creditAwareOperations', () => {
       const keys: Partial<TavilyKey>[] = [
         {
           id: 'key_1',
-          keyEncrypted: encryptAes256Gcm('tvly-test1', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test1', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 1.5, // Low but sufficient for search
@@ -261,7 +261,7 @@ describe('creditAwareOperations', () => {
       const keys: Partial<TavilyKey>[] = [
         {
           id: 'key_1',
-          keyEncrypted: encryptAes256Gcm('tvly-test1', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test1', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 2, // Insufficient for research
@@ -274,7 +274,7 @@ describe('creditAwareOperations', () => {
         },
         {
           id: 'key_2',
-          keyEncrypted: encryptAes256Gcm('tvly-test2', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test2', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 30, // Sufficient for research mini
@@ -307,7 +307,7 @@ describe('creditAwareOperations', () => {
       const keys: Partial<TavilyKey>[] = [
         {
           id: 'key_1',
-          keyEncrypted: encryptAes256Gcm('tvly-test1', encryptionKey),
+          keyEncrypted: Uint8Array.from(encryptAes256Gcm('tvly-test1', encryptionKey)),
           status: 'active',
           cooldownUntil: null,
           creditsRemaining: 30, // Sufficient for mini (estimated 25)

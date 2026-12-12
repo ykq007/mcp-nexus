@@ -1,12 +1,7 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 export function sha256Bytes(input: string): Buffer {
   return createHash('sha256').update(input, 'utf8').digest();
-}
-
-export function timingSafeEqualBytes(a: Buffer, b: Buffer): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
 }
 
 function parseAes256GcmKeyFromEnv(envVar: string): Buffer {

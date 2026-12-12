@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 
-export type SegmentedOption<T extends string = string> = {
+type SegmentedOption<T extends string = string> = {
   value: T;
   label: React.ReactNode;
   /** Accessible label when label is not a plain string */

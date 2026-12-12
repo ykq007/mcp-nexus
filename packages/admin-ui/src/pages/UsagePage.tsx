@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AdminApi, TavilyToolUsageDto, PaginationDto, TavilyToolUsageFilters, TavilyToolUsageSummaryDto } from '../lib/adminApi';
+import { useAdminResource } from '../lib/useAdminResource';
+import type { AdminApi, TavilyToolUsageDto, TavilyToolUsageFilters, TavilyToolUsageResponseDto, TavilyToolUsageSummaryDto } from '../lib/adminApi';
 import { formatDateTime } from '../lib/format';
 import { Drawer } from '../ui/Drawer';
 import { IconRefresh, IconSearch, IconCheck, IconAlertCircle } from '../ui/icons';
@@ -13,6 +14,8 @@ import { CopyButton } from '../ui/CopyButton';
 import '../styles/pages/usage.css';
 
 const PAGE_SIZE = 20;
+
+type UsageData = TavilyToolUsageResponseDto & { summary: TavilyToolUsageSummaryDto | null };
 
 /**
  * Parse date input string (YYYY-MM-DD) into components
@@ -156,17 +159,6 @@ function UsageDetailDrawer({
 
 export function UsagePage({ api }: { api: AdminApi }) {
   const { t } = useTranslation('usage');
-  const { t: tc } = useTranslation('common');
-  const [logs, setLogs] = useState<TavilyToolUsageDto[]>([]);
-  const [summary, setSummary] = useState<TavilyToolUsageSummaryDto | null>(null);
-  const [pagination, setPagination] = useState<PaginationDto>({
-    totalItems: 0,
-    totalPages: 0,
-    currentPage: 1,
-    limit: PAGE_SIZE
-  });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<TavilyToolUsageDto | null>(null);
 
   // Filters
@@ -195,30 +187,18 @@ export function UsagePage({ api }: { api: AdminApi }) {
     return f;
   }, [currentPage, toolName, outcome, debouncedTokenPrefix, dateFrom, dateTo]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [list, summaryResp] = await Promise.all([
-        api.listUsage(filters),
-        api.getUsageSummary({ dateFrom: filters.dateFrom, dateTo: filters.dateTo })
-      ]);
-      setLogs(list.logs);
-      setPagination(list.pagination);
-      setSummary(summaryResp);
-    } catch (e: any) {
-      setError(typeof e?.message === 'string' ? e.message : tc('errors.unknownError'));
-      setLogs([]);
-      setPagination({ totalItems: 0, totalPages: 0, currentPage: 1, limit: PAGE_SIZE });
-      setSummary(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, filters, tc]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const readUsage = useCallback(async (signal: AbortSignal) => {
+    const [list, summary] = await Promise.all([
+      api.listUsage(filters, signal),
+      api.getUsageSummary({ dateFrom: filters.dateFrom, dateTo: filters.dateTo }, signal)
+    ]);
+    return { ...list, summary };
+  }, [api, filters]);
+  const { data, loading, error, load } = useAdminResource<UsageData>(readUsage, {
+    logs: [], summary: null,
+    pagination: { totalItems: 0, totalPages: 0, currentPage: 1, limit: PAGE_SIZE }
+  });
+  const { logs, summary, pagination } = data;
 
   // Reset page when filters change
   useEffect(() => {

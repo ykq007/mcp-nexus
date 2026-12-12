@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAdminResource } from '../lib/useAdminResource';
 import { useSearchParams } from 'react-router-dom';
 import type { AdminApi, TavilyKeyDto, TavilyKeyStatus, BraveKeyDto, BraveKeyStatus } from '../lib/adminApi';
 import { formatDateTime } from '../lib/format';
@@ -182,16 +183,11 @@ export function KeysPage({ api }: { api: AdminApi }) {
   // Provider segmented control
   const [provider, setProvider] = useState<KeyProvider>('tavily');
 
-  // ─── Tavily state ────────────────────────────────────────────────────────
-  const [keys, setKeys] = useState<TavilyKeyDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: keys, loading, error, load } = useAdminResource(api.listKeys, []);
+  const {
+    data: braveKeys, loading: braveLoading, error: braveError, load: loadBraveKeys
+  } = useAdminResource(api.listBraveKeys, []);
   const [syncingCredits, setSyncingCredits] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // ─── Brave state ─────────────────────────────────────────────────────────
-  const [braveKeys, setBraveKeys] = useState<BraveKeyDto[]>([]);
-  const [braveLoading, setBraveLoading] = useState(true);
-  const [braveError, setBraveError] = useState<string | null>(null);
 
   // ─── Shared filter/sort state (reset on provider switch) ─────────────────
   const [searchQuery, setSearchQuery] = useState('');
@@ -240,38 +236,6 @@ export function KeysPage({ api }: { api: AdminApi }) {
     next.delete('create');
     setSearchParams(next, { replace: true });
   }, [createFromUrl, searchParams, setSearchParams]);
-
-  // ─── Data loading ─────────────────────────────────────────────────────────
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setKeys(await api.listKeys());
-    } catch (e: any) {
-      setError(typeof e?.message === 'string' ? e.message : tc('errors.unknownError'));
-      setKeys([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, tc]);
-
-  const loadBraveKeys = useCallback(async () => {
-    setBraveLoading(true);
-    setBraveError(null);
-    try {
-      setBraveKeys(await api.listBraveKeys());
-    } catch (e: any) {
-      setBraveError(typeof e?.message === 'string' ? e.message : tc('errors.unknownError'));
-      setBraveKeys([]);
-    } finally {
-      setBraveLoading(false);
-    }
-  }, [api, tc]);
-
-  useEffect(() => {
-    void load();
-    void loadBraveKeys();
-  }, [load, loadBraveKeys]);
 
   // ─── Sort toggle ──────────────────────────────────────────────────────────
   const handleSort = useCallback((columnId: string) => {

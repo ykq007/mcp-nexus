@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ShellLayout } from './app/Shell';
 import { loadPrefs, savePrefs, type AdminUiPrefs } from './app/prefs';
-import { clearAdminToken, loadAdminToken, persistAdminToken } from './app/adminAuth';
-import { createAdminApi, normalizeBaseUrl } from './lib/adminApi';
+import { clearAdminToken, loadAdminToken, isAdminTokenChange } from './browser/session';
+import { createAdminApi } from './lib/adminApi';
+import { defaultApiBaseUrl } from './browser/adminHttp';
 import { RequireAuth } from './components/RequireAuth';
 import { KeysPage } from './pages/KeysPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -14,13 +15,8 @@ import { UsagePage } from './pages/UsagePage';
 import { PlaygroundPage } from './pages/PlaygroundPage';
 import { ToastProvider, useToast } from './ui/toast';
 import type { AdminApi } from './lib/adminApi';
-import { ROUTE_PATHS } from './app/routePaths';
+import { ROUTE_PATHS } from './browser/routes';
 import { buildLandingLoginUrl } from './app/loginUrl';
-
-function getDefaultApiBaseUrl(): string {
-  const raw = import.meta.env.VITE_ADMIN_API_BASE;
-  return typeof raw === 'string' ? normalizeBaseUrl(raw) : '';
-}
 
 export function App() {
   return (
@@ -36,7 +32,7 @@ function AppInner() {
   const { t } = useTranslation('common');
   const toast = useToast();
   const location = useLocation();
-  const [prefs, setPrefs] = useState<AdminUiPrefs>(() => loadPrefs({ apiBaseUrl: getDefaultApiBaseUrl() }));
+  const [prefs, setPrefs] = useState<AdminUiPrefs>(() => loadPrefs({ apiBaseUrl: defaultApiBaseUrl() }));
   const [adminToken, setAdminToken] = useState(() => loadAdminToken());
 
   const currentPathRef = useRef(`${location.pathname}${location.search}`);
@@ -51,10 +47,6 @@ function AppInner() {
   useEffect(() => {
     savePrefs(prefs);
   }, [prefs]);
-
-  useEffect(() => {
-    persistAdminToken(adminToken, prefs.rememberAdminToken);
-  }, [adminToken, prefs.rememberAdminToken]);
 
   const toggleSidebar = useCallback(() => {
     setPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
@@ -86,17 +78,18 @@ function AppInner() {
   }, [signOut]);
 
   const onAuthFailure = useCallback(() => {
+    // A stale request must not clear credentials established in another tab.
+    if (adminToken !== loadAdminToken()) return;
     signOut();
     redirectToLandingLogin(currentPathRef.current, { replace: true });
     toast.push({ title: t('auth.signedOut'), message: t('auth.authFailedMessage') });
-  }, [signOut, redirectToLandingLogin, toast, t]);
+  }, [adminToken, signOut, redirectToLandingLogin, toast, t]);
 
   // Best-effort: sync auth state across tabs when localStorage is used ("remember me").
   useEffect(() => {
     if (typeof window === 'undefined') return;
     function onStorage(e: StorageEvent) {
-      if (!e.key) return;
-      if (!e.key.startsWith('mcp-nexus.adminUiAdminToken.')) return;
+      if (!isAdminTokenChange(e.key)) return;
       setAdminToken(loadAdminToken());
     }
     window.addEventListener('storage', onStorage);

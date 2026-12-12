@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeNext } from './sanitizeNext';
-import { ROUTE_PATHS } from '../app/routePaths';
+import { sanitizeNext, ROUTE_PATHS } from '../browser/routes';
 
 describe('sanitizeNext', () => {
   it('allows known in-app routes', () => {

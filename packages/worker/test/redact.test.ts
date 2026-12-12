@@ -14,5 +14,9 @@ describe('redactSensitiveQueryParams', () => {
     const output = redactSensitiveQueryParams(input);
     expect(output).toBe('--> GET /mcp/sse?token=REDACTED 200 3ms');
   });
-});
 
+  it('handles encoded, repeated and case-varied token parameter names', () => {
+    expect(redactSensitiveQueryParams('/mcp?%74oken=one&token=two&TAVILYAPIKEY=three&x=4'))
+      .toBe('/mcp?%74oken=REDACTED&token=REDACTED&TAVILYAPIKEY=REDACTED&x=4');
+  });
+});
