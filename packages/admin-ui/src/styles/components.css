@@ -877,6 +877,13 @@ button.badge[data-variant],
 }
 .toastWrap > * { pointer-events: auto; }
 
+@media (max-width: 900px) {
+  .toastWrap {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 32px);
+  }
+}
+
 .toast {
   position: relative;
   display: flex;
@@ -1211,14 +1218,6 @@ a.kpiCard:focus-visible {
   overflow: hidden;
 }
 
-.metricsCardHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
 .metricsCardTitleStack {
   display: flex;
   flex-direction: column;
@@ -1239,10 +1238,7 @@ a.kpiCard:focus-visible {
 }
 .metricTile {
   background: var(--surface-1);
-  /* Gridlines drawn per-tile so a partial last row never shows an empty
-     border-colored block (the gap-as-line trick does). */
-  box-shadow: inset 1px 1px 0 0 var(--border);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-1);
 }
 .metricLabel {
   font-size: var(--text-xs);
@@ -1263,43 +1259,6 @@ a.kpiCard:focus-visible {
 .metricValue[data-variant='warning'] { color: var(--warning); }
 .metricValue[data-variant='danger']  { color: var(--danger); }
 
-/* Live pill */
-.metricsLivePill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--text-2xs);
-  font-weight: var(--fw-semibold);
-  color: var(--primary);
-  padding: 4px 10px;
-  border: 1px solid color-mix(in oklch, var(--primary) 25%, transparent);
-  border-radius: var(--radius-pill);
-  background: var(--primary-soft);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.liveDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--primary);
-  animation: livePulse 2.5s ease-in-out infinite;
-  flex-shrink: 0;
-}
-@keyframes livePulse {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.35; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .liveDot { animation: none; }
-}
-
-/* ===========================================================================
-   15. Pagination — already under DataTable section but repeated here for clarity
-   =========================================================================== */
-/* see DataTable section above */
 
 /* ===========================================================================
    16. Reveal — shared secret-reveal affordance
@@ -1526,5 +1485,5 @@ a.kpiCard:focus-visible {
 /* Revoked token row muted styling */
 .tokenRow--revoked td {
   color: var(--text-low);
-  opacity: 0.7;
+  background: var(--surface-2);
 }

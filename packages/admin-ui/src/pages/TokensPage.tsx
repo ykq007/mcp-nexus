@@ -214,6 +214,7 @@ function TokenCreateStep1({
                 className="input"
                 style={{ width: 100 }}
                 value={customUnit}
+                aria-label={t('form.expiryUnit')}
                 onChange={(e) => setCustomUnit(e.target.value as 'hours' | 'days')}
                 disabled={creating}
               >
@@ -337,6 +338,7 @@ function TokenCreateStep1({
                   type="number"
                   min="1"
                   placeholder="60"
+                  aria-label={t('form.requestsPerMinute')}
                   value={rateLimitRpm}
                   onChange={(e) => {
                     const val = parseInt(e.target.value, 10);
@@ -959,7 +961,7 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
       <div className="card">
         <div className="cardHeader">
           <div>
-            <h1 className="page-tokens__pageTitle">{t('title')}</h1>
+            <h2 className="page-tokens__pageTitle">{t('title')}</h2>
             <p className="page-tokens__pageSubtitle">
               {t('stats.summary', { total: stats.total, active: stats.active })}
             </p>

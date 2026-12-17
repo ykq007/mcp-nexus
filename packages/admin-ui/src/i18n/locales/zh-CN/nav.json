@@ -13,7 +13,7 @@
     "overview": "系统状态",
     "keys": "管理 API 密钥池",
     "tokens": "管理访问令牌",
-    "usage": "Tavily 的使用情况",
+    "usage": "各提供商的请求",
     "playground": "测试 MCP 工具",
     "settings": "偏好设置和配置"
   },

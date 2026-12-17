@@ -87,7 +87,8 @@
     flex-direction: column;
     align-items: stretch;
   }
-  .page-keys .tableToolbarSearch {
+  .page-keys .tableToolbar .tableToolbarSearch {
+    flex: none;
     width: 100%;
   }
   .page-keys .tableToolbarFilters {
@@ -98,13 +99,6 @@
     margin-left: 0;
     flex-wrap: wrap;
     row-gap: var(--space-1);
-  }
-}
-
-/* Stack KPI row to two cols on narrow */
-@media (max-width: 500px) {
-  .page-keys .kpis {
-    grid-template-columns: repeat(2, 1fr);
   }
 }
 

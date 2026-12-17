@@ -443,13 +443,13 @@ export function PlaygroundPage({ apiBaseUrl = '' }: { apiBaseUrl?: string }) {
                       selectedHistoryId === item.id || (!selectedHistoryId && item === history[0])
                     }
                   >
-                    <td className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-mid)' }}>
+                    <td data-label={t('historyTable.time')} className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-mid)' }}>
                       {formatDistanceToNow(item.timestamp, { addSuffix: true })}
                     </td>
-                    <td className="mono" style={{ fontSize: 'var(--text-sm)' }}>
+                    <td data-label={t('historyTable.tool')} className="mono" style={{ fontSize: 'var(--text-sm)' }}>
                       {item.tool}
                     </td>
-                    <td>
+                    <td data-label={t('historyTable.status')}>
                       {item.status === 'success' ? (
                         <span className="badge" data-variant="success">
                           <IconCheck aria-hidden="true" />
@@ -462,10 +462,10 @@ export function PlaygroundPage({ apiBaseUrl = '' }: { apiBaseUrl?: string }) {
                         </span>
                       )}
                     </td>
-                    <td className="mono" style={{ fontSize: 'var(--text-xs)' }}>
+                    <td data-label={t('historyTable.duration')} className="mono" style={{ fontSize: 'var(--text-xs)' }}>
                       {item.duration}ms
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td data-label={t('historyTable.actions')} style={{ textAlign: 'right' }}>
                       <button
                         type="button"
                         className="btn btn--sm"

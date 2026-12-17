@@ -11,12 +11,19 @@
     "clientTokens": "客户端令牌",
     "tokensHint": "{{active}} 个活跃 \u2022 {{revoked}} 个已撤销",
     "usage": "使用情况",
-    "usageHint": "最近 10 条记录"
+    "usageHint": "全部记录"
+  },
+  "errors": {
+    "title": "最近错误",
+    "view": "查看错误",
+    "none": "过去一小时没有错误",
+    "unknown": "未知错误"
   },
   "metrics": {
-    "realtime": "实时指标",
+    "title": "网关指标",
     "subtitle": "流量、健康度与成本快照",
-    "live": "实时",
+    "updated": "指标更新时间 {{time}}",
+    "unavailable": "无法获取指标",
     "requestsPerMinute": "每分钟请求数",
     "requestsPerHour": "每小时请求数",
     "activeTokens": "活跃令牌",

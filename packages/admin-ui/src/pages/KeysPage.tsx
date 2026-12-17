@@ -616,7 +616,7 @@ export function KeysPage({ api }: { api: AdminApi }) {
     },
     {
       id: 'actions',
-      header: '',
+      header: t('table.actions'),
       headerStyle: { width: '8%', textAlign: 'right' },
       headerAlign: 'right',
       dataLabel: t('table.actions'),
@@ -688,7 +688,7 @@ export function KeysPage({ api }: { api: AdminApi }) {
     },
     {
       id: 'actions',
-      header: '',
+      header: t('table.actions'),
       headerStyle: { width: '5%', textAlign: 'right' },
       headerAlign: 'right',
       dataLabel: t('table.actions'),

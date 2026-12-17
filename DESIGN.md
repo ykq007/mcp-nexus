@@ -24,7 +24,7 @@ The interface borrows the discipline of router tables, network status boards, co
 - Ink: near-black graphite.
 - Secondary text: neutral cool gray.
 - Rules: neutral gray hairlines.
-- Action / active: electric blue.
+- Action / active: teal.
 - Warning / quota pressure: amber only.
 - Error / destructive: red only.
 - Success: restrained green only when state meaning requires it.
@@ -33,7 +33,7 @@ The interface borrows the discipline of router tables, network status boards, co
 
 - True dark graphite canvas, not blue-black neon.
 - Surfaces separate by luminance and borders, not glows.
-- Electric blue remains the action signal.
+- Light teal remains the action signal.
 - Warning, error, and success retain semantic roles.
 
 ### Never
@@ -68,7 +68,7 @@ The interface borrows the discipline of router tables, network status boards, co
 
 - 216px dark left rail; 56px when collapsed.
 - Rail contains brand, six primary destinations, collapse control, and connection state.
-- Active destination: blue signal plus a restrained tinted row.
+- Active destination: teal signal plus a restrained tinted row.
 - Top utility bar: page title, short subtitle, connection state, theme, auth action.
 - Main canvas spans the available width. Avoid arbitrary narrow max-widths on workbench pages.
 
@@ -86,7 +86,7 @@ Primary destinations:
 - Desktop rail disappears.
 - Persistent dark bottom navigation carries the six primary destinations.
 - Header keeps page title plus essential utility actions; connection metadata is hidden.
-- Tables collapse into horizontally scrollable or structured register views without losing field priority.
+- Show labels alongside each value on phones. Keep sorting, selection and actions within reach.
 
 ## Common components
 
@@ -94,7 +94,7 @@ Primary destinations:
 
 - 32–38px height depending on emphasis.
 - 4px radius.
-- Primary action: solid electric blue.
+- Primary action: solid teal.
 - Secondary: neutral surface with strong rule.
 - Ghost: no border until interaction.
 - Destructive: red semantics only.
@@ -103,7 +103,7 @@ Primary destinations:
 ### Inputs
 
 - Neutral surface, 1px strong border, 4px radius.
-- Focus uses blue border plus restrained blue focus ring.
+- Focus uses a teal border and focus ring.
 - Placeholder is visibly lower contrast than entered content.
 
 ### Status
@@ -117,7 +117,7 @@ Primary destinations:
 - Continuous horizontal rules.
 - Strong top/header rule; lighter row rules.
 - Header background is a slightly sunken neutral.
-- Row hover is a very subtle blue-tinted surface.
+- Row hover is a very subtle teal-tinted surface.
 - Prefer direct row scanning over placing each row in a card.
 
 ### Cards
@@ -132,7 +132,7 @@ Use a floating card only when the object truly floats: dialog, drawer, popover, 
 
 - Treat the page as a control-plane ledger.
 - KPI blocks form one ruled strip, separated by vertical rules.
-- Provider / request metrics use broad shared surfaces, not a bento of floating cards.
+- Show the snapshot time next to Refresh. Link recent errors to the filtered usage log.
 - Recent activity is a continuous register.
 - First-run setup appears as one dark-headed procedural register.
 
@@ -179,7 +179,7 @@ The public surface uses the same design world as the admin console.
 
 Headline:
 
-> One MCP search endpoint. Multiple upstreams. One control plane.
+> One search gateway for MCP clients
 
 The primary visual is the product mechanism itself:
 

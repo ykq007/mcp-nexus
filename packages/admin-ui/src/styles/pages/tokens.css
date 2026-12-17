@@ -238,6 +238,10 @@
    Responsive
    =========================================================================== */
 @media (max-width: 640px) {
+  .page-tokens .cardHeader {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .page-tokens__toolbar {
     flex-direction: column;
     align-items: stretch;
@@ -248,12 +252,8 @@
   }
 
   .page-tokens__searchWrap {
+    flex: none;
     min-width: 0;
   }
 
-  .page-tokens__actionsCell {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-  }
 }

@@ -13,7 +13,7 @@
     "overview": "System status",
     "keys": "Manage API key pool",
     "tokens": "Manage access tokens",
-    "usage": "What Tavily is used for",
+    "usage": "Requests across providers",
     "playground": "Test MCP tools",
     "settings": "Preferences and configuration"
   },

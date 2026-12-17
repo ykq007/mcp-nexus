@@ -157,13 +157,13 @@ function UsageDetailDrawer({
   );
 }
 
-export function UsagePage({ api }: { api: AdminApi }) {
+export function UsagePage({ api, errorsOnly = false }: { api: AdminApi; errorsOnly?: boolean }) {
   const { t } = useTranslation('usage');
   const [selected, setSelected] = useState<TavilyToolUsageDto | null>(null);
 
   // Filters
   const [toolName, setToolName] = useState<string>('');
-  const [outcome, setOutcome] = useState<string>('');
+  const [outcome, setOutcome] = useState(errorsOnly ? 'error' : '');
   const [clientTokenPrefix, setClientTokenPrefix] = useState<string>('');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
@@ -218,7 +218,7 @@ export function UsagePage({ api }: { api: AdminApi }) {
       {
         id: 'time',
         header: t('table.time'),
-        headerStyle: { width: 170 },
+        headerStyle: { width: 200 },
         dataLabel: t('table.time'),
         cellClassName: 'mono',
         cell: (row: TavilyToolUsageDto) => formatDateTime(row.timestamp)
@@ -390,8 +390,7 @@ export function UsagePage({ api }: { api: AdminApi }) {
                   e.preventDefault();
                   setSelected(row);
                 }
-              },
-              'aria-label': `View detail for ${row.toolName} event at ${formatDateTime(row.timestamp)}`
+              }
             })}
             empty={
               <EmptyState

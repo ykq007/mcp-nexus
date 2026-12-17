@@ -22,6 +22,7 @@ type OverviewData = {
   keys: TavilyKeyDto[];
   tokens: ClientTokenDto[];
   usage: TavilyToolUsageDto[];
+  totalUsage: number;
   metrics: MetricsDto | null;
   costEstimate: CostEstimateDto | null;
 };
@@ -31,12 +32,14 @@ export function OverviewPage({
   onGoToKeys,
   onGoToTokens,
   onGoToUsage,
+  onGoToErrors,
   onGoToPlayground
 }: {
   api: AdminApi;
   onGoToKeys: () => void;
   onGoToTokens: () => void;
   onGoToUsage: () => void;
+  onGoToErrors: () => void;
   onGoToPlayground: () => void;
 }) {
   const { t } = useTranslation('overview');
@@ -48,7 +51,7 @@ export function OverviewPage({
       api.getMetrics(signal).catch(() => null),
       api.getCostEstimate(undefined, signal).catch(() => null)
     ]);
-    return { keys, tokens, usage: usage.logs, metrics, costEstimate };
+    return { keys, tokens, usage: usage.logs, totalUsage: usage.pagination.totalItems, metrics, costEstimate };
   }, [api]);
   const { data, loading, error, load } = useAdminResource<OverviewData | null>(readOverview, null);
 
@@ -101,7 +104,7 @@ export function OverviewPage({
       {
         id: 'time',
         header: t('table.time'),
-        headerStyle: { width: 170 },
+        headerStyle: { width: 200 },
         dataLabel: t('table.time'),
         cellClassName: 'mono',
         cell: (row) => formatDateTime(row.timestamp)
@@ -133,10 +136,19 @@ export function OverviewPage({
     [t]
   );
 
+  if (error) {
+    return <ErrorBanner message={error} onRetry={load} retrying={loading} />;
+  }
+
   return (
     <div className="page-overview">
       {/* ── Page action row ─────────────────────────────────────────────── */}
       <div className="overview-header">
+        <span role="status">
+          {data?.metrics
+            ? t('metrics.updated', { time: formatDateTime(data.metrics.timestamp) })
+            : !loading && data ? t('metrics.unavailable') : null}
+        </span>
         <button
           type="button"
           className="btn"
@@ -148,9 +160,6 @@ export function OverviewPage({
           {t('actions.refresh')}
         </button>
       </div>
-
-      {/* ── Error state ─────────────────────────────────────────────────── */}
-      {error ? <ErrorBanner message={error} onRetry={load} retrying={loading} /> : null}
 
       {/* ── 3-step first-run starter ─────────────────────────────────────── */}
       {showStarter ? (
@@ -203,7 +212,7 @@ export function OverviewPage({
             <div role="listitem">
               <KpiCard
                 label={t('kpi.usage')}
-                value={data?.usage?.length ?? 0}
+                value={data?.totalUsage ?? '—'}
                 hint={t('kpi.usageHint')}
                 icon={<IconSearch />}
                 variant="usage"
@@ -217,40 +226,39 @@ export function OverviewPage({
       {/* ── Metrics + recent-errors bento ───────────────────────────────── */}
       <div className="overview-bento">
         <MetricsCard
-          title={t('metrics.realtime')}
+          title={t('metrics.title')}
           subtitle={t('metrics.subtitle')}
-          liveLabel={t('metrics.live')}
           loading={loading && !data}
           metrics={[
             {
               label: t('metrics.requestsPerMinute'),
-              value: data?.metrics?.requestsPerMinute ?? 0,
+              value: data?.metrics?.requestsPerMinute ?? '—',
               variant: 'neutral'
             },
             {
               label: t('metrics.requestsPerHour'),
-              value: data?.metrics?.requestsPerHour ?? 0,
+              value: data?.metrics?.requestsPerHour ?? '—',
               variant: 'neutral'
             },
             {
               label: t('metrics.activeTokens'),
-              value: data?.metrics?.activeTokens ?? 0,
+              value: data?.metrics?.activeTokens ?? '—',
               variant: 'success'
             },
             {
               label: t('metrics.activeKeys'),
-              value: data?.metrics?.keyPool?.active ?? 0,
+              value: data?.metrics?.keyPool?.active ?? '—',
               variant: 'success'
             },
             {
               label: t('metrics.unhealthyKeys'),
-              value: data?.metrics?.keyPool?.unhealthy ?? 0,
+              value: data?.metrics?.keyPool?.unhealthy ?? '—',
               variant:
                 (data?.metrics?.keyPool?.unhealthy ?? 0) > 0 ? 'danger' : 'neutral'
             },
             {
               label: t('metrics.tavilyCost'),
-              value: data?.costEstimate?.summary?.tavilyCreditsUsed ?? 0,
+              value: data?.costEstimate?.summary?.tavilyCreditsUsed ?? '—',
               variant: 'neutral'
             },
             {
@@ -264,7 +272,8 @@ export function OverviewPage({
           ]}
         />
         <RecentErrorsCard
-          errors={data?.metrics?.recentErrors ?? []}
+          errors={data?.metrics?.recentErrors}
+          onViewErrors={onGoToErrors}
           loading={loading && !data}
         />
       </div>

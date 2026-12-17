@@ -177,12 +177,6 @@ pre {
 .usagePageCard { flex: 1; }
 .usageTableScroller { overflow-x: auto; }
 
-/* Revoked row muted styling */
-.tokenRow--revoked td {
-  color: var(--text-low);
-  opacity: 0.75;
-}
-
 /* ----------------------------------------------------------------------------
    Responsive helpers (page-level; shell responsive is in shell.css)
    -------------------------------------------------------------------------- */

@@ -11,12 +11,19 @@
     "clientTokens": "Client tokens",
     "tokensHint": "{{active}} active \u2022 {{revoked}} revoked",
     "usage": "Usage",
-    "usageHint": "Last 10 events"
+    "usageHint": "All recorded events"
+  },
+  "errors": {
+    "title": "Recent errors",
+    "view": "View errors",
+    "none": "No errors in the last hour",
+    "unknown": "Unknown error"
   },
   "metrics": {
-    "realtime": "Real-time Metrics",
+    "title": "Gateway metrics",
     "subtitle": "Traffic, health, and cost snapshot",
-    "live": "Live",
+    "updated": "Metrics as of {{time}}",
+    "unavailable": "Metrics unavailable",
     "requestsPerMinute": "Requests / min",
     "requestsPerHour": "Requests / hour",
     "activeTokens": "Active Tokens",
