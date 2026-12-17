@@ -959,7 +959,7 @@ export function TokensPage({ api, apiBaseUrl }: { api: AdminApi; apiBaseUrl: str
       <div className="card">
         <div className="cardHeader">
           <div>
-            <h1 className="page-tokens__pageTitle">{t('title')}</h1>
+            <h2 className="page-tokens__pageTitle">{t('title')}</h2>
             <p className="page-tokens__pageSubtitle">
               {t('stats.summary', { total: stats.total, active: stats.active })}
             </p>

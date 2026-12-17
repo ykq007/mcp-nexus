@@ -77,7 +77,10 @@ export function ShellLayout({
   return (
     <div className={`appFrame${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       {/* Skip link — always the first focusable element */}
-      <a className="skipLink" href="#mainContent">
+      <a className="skipLink" href="#mainContent" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById('mainContent')?.focus();
+      }}>
         {t('a11y.skipToContent')}
       </a>
 

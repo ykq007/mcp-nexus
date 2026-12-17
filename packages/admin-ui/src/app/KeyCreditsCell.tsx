@@ -75,7 +75,7 @@ export function KeyCreditsCell({ keyId, remaining, total, lastChecked, api, onUp
       </div>
 
       <div className="creditsVisual">
-        <div className="progressBar" role="progressbar" aria-valuenow={remaining} aria-valuemin={0} aria-valuemax={max}>
+        <div className="progressBar" role="progressbar" aria-label="Remaining credits" aria-valuenow={remaining} aria-valuemin={0} aria-valuemax={max}>
           <div
             className="progressFill"
             data-variant={variant}

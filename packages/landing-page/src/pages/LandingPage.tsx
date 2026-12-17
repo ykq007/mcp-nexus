@@ -17,10 +17,10 @@ function CtaBand({ onOpenDashboard }: { onOpenDashboard: () => void }) {
       <div className="l-container cta-band__inner">
         <div className="cta-band__text">
           <h2 className="cta-band__title" id="cta-band-title">
-            Ready to manage your search infrastructure?
+            Manage your gateway
           </h2>
           <p className="cta-band__desc">
-            Open the admin console to add keys, mint client tokens, and inspect usage.
+            Open the admin console to add keys, create client tokens, and inspect usage.
           </p>
         </div>
         <div className="cta-band__actions">

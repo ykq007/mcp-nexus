@@ -17,15 +17,12 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
       <div className="l-container hero__container">
         <div className="hero__content">
           <h1 className="hero__title" id="hero-title">
-            One MCP search endpoint.<br />
-            Multiple upstreams.<br />
-            <span>One control plane.</span>
+            One search gateway for <span>MCP clients</span>
           </h1>
 
           <p className="hero__subtitle">
-            Route Tavily and Brave through one self-hosted MCP gateway. Manage
-            upstream keys, mint scoped client tokens, inspect usage, and test the
-            full path without leaving the console.
+            Connect Claude, Codex or another MCP client to Tavily and Brave.
+            Set limits for each client and see which requests failed.
           </p>
 
           <div className="hero__cta">
@@ -60,13 +57,9 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
         <aside className="route-board" aria-label="mcp-nexus routing model">
           <div className="route-board__head">
             <div>
-              <div className="route-board__title">Live route</div>
-              <div className="route-board__sub">Illustrative control-plane state</div>
+              <div className="route-board__title">How requests travel</div>
+              <div className="route-board__sub">Example with both search providers</div>
             </div>
-            <span className="route-board__status">
-              <span className="route-board__status-dot" aria-hidden="true" />
-              ready
-            </span>
           </div>
 
           <div className="route-board__flow">
@@ -87,7 +80,7 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
             </div>
 
             <div className="route-core">
-              <div className="route-core__brand">mcp / nexus</div>
+              <div className="route-core__brand">mcp-nexus</div>
               <div className="route-core__endpoint mono">POST /mcp</div>
               <dl className="route-core__ledger">
                 <div>
@@ -99,8 +92,8 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
                   <dd>combined</dd>
                 </div>
                 <div>
-                  <dt>key state</dt>
-                  <dd>healthy</dd>
+                  <dt>rotation</dt>
+                  <dd>round robin</dd>
                 </div>
               </dl>
             </div>
@@ -119,21 +112,6 @@ export function Hero({ onOpenDashboard }: { onOpenDashboard: () => void }) {
                   </div>
                 ))}
               </div>
-            </div>
-          </div>
-
-          <div className="route-board__foot">
-            <div>
-              <span>active upstream keys</span>
-              <strong className="mono">5</strong>
-            </div>
-            <div>
-              <span>client tokens</span>
-              <strong className="mono">12</strong>
-            </div>
-            <div>
-              <span>route mode</span>
-              <strong className="mono">auto</strong>
             </div>
           </div>
         </aside>

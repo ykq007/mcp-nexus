@@ -508,8 +508,11 @@
   }
 
   .mobileNavItem span {
-    display: none;
+    font-size: 10px;
+    overflow-wrap: anywhere;
   }
+  .mobileNav { gap: 0; padding-inline: 0; }
+  .mobileNavItem { padding-inline: 0; }
 }
 
 /* ===========================================================================

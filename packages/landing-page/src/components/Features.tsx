@@ -3,7 +3,7 @@
  * Layout: NOT a uniform 4-up icon-heading-text card grid.
  * Structure:
  *   Row 1 (full width): Key management — the flagship feature, wider treatment
- *   Row 2 (split): Client tokens (left) | Usage observability (right)
+ *   Row 2 (split): Client tokens (left) | Usage estimates (right)
  *   Row 3 (full width): Deployment — self-hosted, low-friction
  *
  * Each cell uses a slightly different compositional rhythm to break the
@@ -67,19 +67,18 @@ export function Features() {
       <div className="l-container">
         <header className="features__header">
           <h2 className="features__title" id="features-title">
-            The complete operator surface for search infrastructure.
+            Inside the console
           </h2>
           <p className="features__subtitle">
-            From upstream key rotation to client token lifecycle to usage cost
-            tracking — everything an operator needs, built for precision and speed.
+            Manage provider keys, control client access and trace requests from one dashboard.
           </p>
         </header>
 
         {/* Varied layout grid — NOT identical card grid */}
-        <div className="features__layout" role="list">
+        <div className="features__layout">
 
           {/* Feature 1: Key management — full-width hero cell with horizontal layout */}
-          <article className="feature-cell feature-cell--wide" role="listitem">
+          <article className="feature-cell feature-cell--wide">
             <div className="feature-cell__icon">
               <KeyIcon />
             </div>
@@ -101,7 +100,7 @@ export function Features() {
           </article>
 
           {/* Feature 2: Client tokens — left cell, list-driven */}
-          <article className="feature-cell" role="listitem">
+          <article className="feature-cell">
             <div className="feature-cell__icon">
               <TokenIcon />
             </div>
@@ -119,12 +118,12 @@ export function Features() {
             </ul>
           </article>
 
-          {/* Feature 3: Usage observability — right cell, metrics angle */}
-          <article className="feature-cell" role="listitem">
+          {/* Feature 3: Usage estimates — right cell, metrics angle */}
+          <article className="feature-cell">
             <div className="feature-cell__icon">
               <ChartIcon />
             </div>
-            <h3 className="feature-cell__title">Usage and cost observability</h3>
+            <h3 className="feature-cell__title">Usage and cost estimates</h3>
             <p className="feature-cell__desc">
               Full audit log of every request: tool, outcome, latency, client
               token, and upstream key. Filter by any dimension; inspect args and
@@ -132,14 +131,14 @@ export function Features() {
               estimates surface in the dashboard.
             </p>
             <ul className="feature-cell__list" aria-label="Observability capabilities">
-              <li>Live metrics: req/min, req/hr, active tokens, pool health</li>
+              <li>Metrics: req/min, req/hr, active tokens, pool health</li>
               <li>Per-request query preview, latency, and error message</li>
               <li>Tavily credit + Brave USD cost estimate by period</li>
             </ul>
           </article>
 
           {/* Feature 4: Deployment — full-width bottom cell, compact */}
-          <article className="feature-cell feature-cell--wide" role="listitem">
+          <article className="feature-cell feature-cell--wide">
             <div className="feature-cell__icon">
               <CloudIcon />
             </div>

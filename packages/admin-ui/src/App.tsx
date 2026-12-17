@@ -127,7 +127,7 @@ function AppInner() {
           <Route path={ROUTE_PATHS.overview} element={<OverviewPageWrapper api={api} />} />
           <Route path={ROUTE_PATHS.keys} element={<KeysPage api={api} />} />
           <Route path={ROUTE_PATHS.tokens} element={<TokensPage api={api} apiBaseUrl={prefs.apiBaseUrl} />} />
-          <Route path={ROUTE_PATHS.usage} element={<UsagePage api={api} />} />
+          <Route path={ROUTE_PATHS.usage} element={<UsagePage key={location.key} api={api} errorsOnly={location.state?.errorsOnly === true} />} />
           <Route path={ROUTE_PATHS.playground} element={<PlaygroundPage apiBaseUrl={prefs.apiBaseUrl} />} />
           <Route
             path={ROUTE_PATHS.settings}
@@ -166,6 +166,7 @@ function OverviewPageWrapper({ api }: { api: AdminApi }) {
       onGoToKeys={() => navigate(ROUTE_PATHS.keys)}
       onGoToTokens={() => navigate(ROUTE_PATHS.tokens)}
       onGoToUsage={() => navigate(ROUTE_PATHS.usage)}
+      onGoToErrors={() => navigate(ROUTE_PATHS.usage, { state: { errorsOnly: true } })}
       onGoToPlayground={() => navigate(ROUTE_PATHS.playground)}
     />
   );
